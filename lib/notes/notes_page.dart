@@ -57,6 +57,27 @@ class NotesPageState extends State<NotesPage> {
   /// Reloads the list (e.g. after a note was saved from Write).
   void refresh() => _load();
 
+  int _editorRev = 0; // bumped to show a newer version in the open editor
+
+  /// Reload button: fetch the latest notes, and if the open note was changed
+  /// somewhere else (another device or tab), show that version.
+  Future<void> _reload() async {
+    await _load();
+    final open = _open;
+    if (!mounted || open == null || _error != null) return;
+    final fresh = _notes.where((n) => n.id == open.id).firstOrNull;
+    if (fresh == null) {
+      _toast('This note was moved or deleted somewhere else.');
+      return;
+    }
+    if (!fresh.updatedAt.isAtSameMomentAs(open.updatedAt)) {
+      setState(() {
+        _open = fresh;
+        _editorRev++;
+      });
+    }
+  }
+
   Future<T?> _guard<T>(Future<T> Function() call) async {
     try {
       return await call();
@@ -242,7 +263,7 @@ class NotesPageState extends State<NotesPage> {
     final editor = _open == null
         ? null
         : NoteEditor(
-            key: ValueKey(_open!.id),
+            key: ValueKey('${_open!.id}#$_editorRev'),
             note: _open!,
             api: widget.api,
             fullScreen: !widget.wide,
@@ -252,6 +273,7 @@ class NotesPageState extends State<NotesPage> {
             onToggleArchive: _toggleArchive,
             onAuthExpired: widget.onAuthExpired,
             onToast: _toast,
+            onReload: _reload,
           );
 
     if (widget.wide) {
@@ -307,6 +329,8 @@ class NotesPageState extends State<NotesPage> {
         Row(
           children: [
             Expanded(child: _searchBox()),
+            const SizedBox(width: 8),
+            _reloadButton(),
             const SizedBox(width: 8),
             _sortMenu(),
           ],
@@ -386,6 +410,36 @@ class NotesPageState extends State<NotesPage> {
             child: const Icon(Icons.close_rounded, size: 18, color: TC.muted),
           ),
       ],
+    ),
+  );
+
+  /// Fetch notes again (e.g. changed on another device). Spins while loading.
+  Widget _reloadButton() => Tooltip(
+    message: 'Reload notes',
+    child: Pressable(
+      onTap: _loading ? () {} : _reload,
+      label: 'Reload notes',
+      radius: 14,
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: TC.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: TC.border),
+        ),
+        alignment: Alignment.center,
+        child: _loading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: TC.accent,
+                ),
+              )
+            : const Icon(Icons.refresh_rounded, size: 20, color: TC.textSoft),
+      ),
     ),
   );
 

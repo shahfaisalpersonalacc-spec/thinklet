@@ -24,6 +24,7 @@ class NoteEditor extends StatefulWidget {
     required this.onToggleArchive,
     required this.onAuthExpired,
     required this.onToast,
+    this.onReload,
   });
 
   final Note note;
@@ -35,6 +36,9 @@ class NoteEditor extends StatefulWidget {
   final ValueChanged<Note> onToggleArchive;
   final VoidCallback onAuthExpired;
   final void Function(String text) onToast;
+
+  /// Fetch the latest version (changed on another device / tab).
+  final Future<void> Function()? onReload;
 
   @override
   State<NoteEditor> createState() => _NoteEditorState();
@@ -298,6 +302,16 @@ class _NoteEditorState extends State<NoteEditor> {
     ),
   );
 
+  bool _reloading = false;
+
+  /// Save what's typed first, then show the latest version from the server.
+  Future<void> _reload() async {
+    setState(() => _reloading = true);
+    await _flush();
+    await widget.onReload?.call();
+    if (mounted) setState(() => _reloading = false);
+  }
+
   Widget _toolbar() {
     final status = switch (_status) {
       _Save.saved => 'Saved',
@@ -327,6 +341,12 @@ class _NoteEditorState extends State<NoteEditor> {
               ),
             ),
           ),
+          if (widget.onReload != null)
+            _icon(
+              Icons.refresh_rounded,
+              'Reload note',
+              _reloading ? () {} : _reload,
+            ),
           _icon(
             _note.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
             _note.pinned ? 'Unpin' : 'Pin to top',

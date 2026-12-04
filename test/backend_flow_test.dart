@@ -272,6 +272,47 @@ void main() {
     expect(server.notes.single['deleted_at'], isNull);
   });
 
+  testWidgets('reload shows a note changed somewhere else', (tester) async {
+    await start(tester, signedIn: true);
+    server.notes.add({
+      'id': 'x1',
+      'title': 'Plan',
+      'body': 'old text',
+      'color': 'none',
+      'tags': <String>[],
+      'pinned': false,
+      'archived': false,
+      'checklist': false,
+      'source': null,
+      'source_key': null,
+      'created_at': '2026-11-20T10:00:00.000Z',
+      'updated_at': '2026-11-20T10:00:00.000Z',
+      'deleted_at': null,
+    });
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+
+    // Changed on another device: the list button picks up the new title.
+    server.notes.single
+      ..['title'] = 'Plan v2'
+      ..['updated_at'] = '2026-11-20T11:00:00.000Z';
+    await tester.tap(find.bySemanticsLabel('Reload notes'));
+    await settle(tester);
+    expect(find.text('Plan v2'), findsOneWidget);
+
+    // Open it, change it elsewhere again, reload from inside the note.
+    await tester.tap(find.text('Plan v2'));
+    await settle(tester);
+    expect(find.text('old text'), findsOneWidget);
+    server.notes.single
+      ..['body'] = 'new text from my phone'
+      ..['updated_at'] = '2026-11-20T12:00:00.000Z';
+    await tester.tap(find.bySemanticsLabel('Reload note'));
+    await settle(tester);
+    expect(find.text('new text from my phone'), findsOneWidget);
+    expect(find.text('old text'), findsNothing);
+  });
+
   testWidgets('an empty new note is thrown away on close', (tester) async {
     await start(tester, signedIn: true);
     await tester.tap(find.bySemanticsLabel('Notes'));
