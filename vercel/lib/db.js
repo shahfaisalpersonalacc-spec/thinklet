@@ -97,6 +97,14 @@ const SCHEMA = [
   `create unique index if not exists notes_user_source on notes (user_id, source_key)`,
   `drop index if exists folders_name`,
   `create unique index if not exists folders_user_name on folders (user_id, lower(name))`,
+  // The Home wall: short text posts every signed-in user can see.
+  `create table if not exists posts (
+     id uuid primary key default gen_random_uuid(),
+     user_id uuid not null references users(id) on delete cascade,
+     author text not null,
+     body text not null,
+     created_at timestamptz not null default now())`,
+  `create index if not exists posts_created on posts (created_at desc)`,
 ];
 
 /** Escape LIKE wildcards so a search for "50%" means the text "50%". */
@@ -253,6 +261,38 @@ function sqlRepo(sql) {
 
     purgeOldTrash: () =>
       q(`delete from notes where deleted_at < now() - interval '${TRASH_DAYS} days'`),
+
+    // ------------------------------------------------------------- posts
+    /** Newest first; [before]: only posts older than that (for "load more"). */
+    listPosts: (limit, before) =>
+      before
+        ? q('select * from posts where created_at < $2 order by created_at desc limit $1', [
+            limit,
+            before,
+          ])
+        : q('select * from posts order by created_at desc limit $1', [limit]),
+
+    createPost: (uid, author, text) =>
+      one('insert into posts (user_id, author, body) values ($1, $2, $3) returning *', [
+        uid,
+        author,
+        text,
+      ]),
+
+    /** The user's newest post (for the posting rate limit). */
+    lastPost: (uid) =>
+      one('select * from posts where user_id = $1 order by created_at desc limit 1', [uid]),
+
+    /** Deletes [id]; [anyone]: the owner may delete other people's posts. */
+    deletePost: async (uid, id, { anyone = false } = {}) =>
+      (
+        await q(
+          anyone
+            ? 'delete from posts where id = $1 returning id'
+            : 'delete from posts where id = $1 and user_id = $2 returning id',
+          anyone ? [id] : [id, uid],
+        )
+      ).length > 0,
 
     // ----------------------------------------------------------- folders
     listFolders: (uid) =>

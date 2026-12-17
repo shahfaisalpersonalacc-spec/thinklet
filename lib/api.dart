@@ -32,6 +32,34 @@ class Offline extends ApiException {
   Offline() : super("You're offline. Check your connection and try again.");
 }
 
+/// A message on the Home wall.
+class Post {
+  Post({
+    required this.id,
+    required this.author,
+    required this.body,
+    required this.at,
+    this.mine = false,
+    this.canDelete = false,
+  });
+
+  factory Post.fromJson(Map<String, dynamic> j) => Post(
+    id: j['id'] as String,
+    author: j['author'] as String,
+    body: j['body'] as String,
+    at: DateTime.parse(j['created_at'] as String).toLocal(),
+    mine: j['mine'] as bool? ?? false,
+    canDelete: j['can_delete'] as bool? ?? false,
+  );
+
+  final String id;
+  final String author; // the name before "@" in their email
+  final String body;
+  final DateTime at;
+  final bool mine;
+  final bool canDelete;
+}
+
 /// One saved Correct / Translate / Tone result.
 class HistoryEntry {
   HistoryEntry(this.id, this.kind, this.before, this.after, this.at);
@@ -169,17 +197,40 @@ class ApiClient {
   /// The live-sync socket of this app, once connected (see LiveSync).
   String? socketId;
 
-  /// How to open the live-sync socket; null when the server has none.
-  Future<({String key, String cluster, String channel})?>
+  /// How to open the live-sync socket, and the channels to join (the user's
+  /// own, and the shared Home wall); null when the server has none.
+  Future<({String key, String cluster, List<String> channels})?>
   realtimeConfig() async {
     final j = await _send('GET', 'realtime');
     if (j['enabled'] != true) return null;
     return (
       key: j['key'] as String,
       cluster: j['cluster'] as String,
-      channel: j['channel'] as String,
+      channels: [j['channel'] as String, ?(j['feed'] as String?)],
     );
   }
+
+  // -------------------------------------------------------- Home wall
+
+  /// Newest posts first; [before]: older ones (for "load more").
+  Future<List<Post>> posts({DateTime? before}) async {
+    final j = await _send(
+      'GET',
+      'posts',
+      query: {if (before != null) 'before': before.toUtc().toIso8601String()},
+    );
+    return [
+      for (final p in j['posts'] as List)
+        Post.fromJson(p as Map<String, dynamic>),
+    ];
+  }
+
+  Future<Post> createPost(String text) async => Post.fromJson(
+    (await _send('POST', 'posts', body: {'body': text}))['post'],
+  );
+
+  Future<void> deletePost(String id) =>
+      _send('DELETE', 'posts', query: {'id': id});
 
   /// Permission for [socketId] to join the private [channel].
   Future<String> realtimeAuth(String socketId, String channel) async =>

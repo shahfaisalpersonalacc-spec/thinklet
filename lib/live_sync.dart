@@ -47,7 +47,7 @@ class LiveSync {
   final void Function(String event) onEvent;
   final LiveSocket Function(Uri url) _connect;
 
-  ({String key, String cluster, String channel})? _cfg;
+  ({String key, String cluster, List<String> channels})? _cfg;
   LiveSocket? _socket;
   StreamSubscription<dynamic>? _sub;
   Timer? _retry, _idle, _pongWait;
@@ -55,6 +55,7 @@ class LiveSync {
   int _failures = 0;
   bool _stopped = false;
   bool _joinedBefore = false;
+  bool _rejoining = false; // reconnected after a drop: refresh once
 
   bool get connected => api.socketId != null;
 
@@ -105,12 +106,14 @@ class LiveSync {
         final secs = (data['activity_timeout'] as num?)?.toInt();
         if (secs != null) _activity = Duration(seconds: secs);
         try {
-          final auth = await api.realtimeAuth(socketId, _cfg!.channel);
-          if (_stopped) return;
-          _send({
-            'event': 'pusher:subscribe',
-            'data': {'channel': _cfg!.channel, 'auth': auth},
-          });
+          for (final channel in _cfg!.channels) {
+            final auth = await api.realtimeAuth(socketId, channel);
+            if (_stopped) return;
+            _send({
+              'event': 'pusher:subscribe',
+              'data': {'channel': channel, 'auth': auth},
+            });
+          }
           api.socketId = socketId;
         } on ApiException {
           _socket?.close(); // can't join: drop and retry later
@@ -118,15 +121,18 @@ class LiveSync {
       case 'pusher_internal:subscription_succeeded':
         _failures = 0;
         // Back after a drop: changes made meanwhile were missed.
-        if (_joinedBefore) {
+        if (_rejoining) {
+          _rejoining = false;
           onEvent('notes');
           onEvent('history');
+          onEvent('posts');
         }
         _joinedBefore = true;
       case 'pusher:ping':
         _send({'event': 'pusher:pong', 'data': {}});
       case String name
-          when msg['channel'] == _cfg?.channel && !name.startsWith('pusher'):
+          when (_cfg?.channels.contains(msg['channel']) ?? false) &&
+              !name.startsWith('pusher'):
         onEvent(name);
     }
   }
@@ -144,6 +150,7 @@ class LiveSync {
 
   void _onDropped() {
     final code = _socket?.closeCode;
+    if (_joinedBefore) _rejoining = true;
     _teardown();
     if (_stopped) return;
     // 4000-4099: Pusher says don't come back (bad key, app disabled...).

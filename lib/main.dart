@@ -139,7 +139,10 @@ class _AuthGateState extends State<_AuthGate> {
       setState(() {
         api.token = r[0];
         _signedIn = r[0] != null;
-        _tab = r[1] == AppTab.notes.name ? AppTab.notes : AppTab.write;
+        _tab = AppTab.values.firstWhere(
+          (t) => t.name == r[1],
+          orElse: () => AppTab.write,
+        );
         _checking = false;
       });
     });

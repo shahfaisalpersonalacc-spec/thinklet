@@ -291,10 +291,13 @@ test('realtime: off without keys; with keys gives config and channel auth', asyn
   Object.assign(process.env, { PUSHER_APP_ID: '3', PUSHER_KEY: docKeys.key, PUSHER_SECRET: docKeys.secret, PUSHER_CLUSTER: 'ap2' });
   try {
     const cfg = (await call(realtime, { token: t })).body;
-    assert.deepEqual(cfg, { enabled: true, key: docKeys.key, cluster: 'ap2', channel: `private-thinklet-${UID}` });
+    assert.deepEqual(cfg, { enabled: true, key: docKeys.key, cluster: 'ap2', channel: `private-thinklet-${UID}`, feed: 'private-thinklet-feed' });
     assert.equal(JSON.stringify(cfg).includes(docKeys.secret), false); // never the secret
     const ok = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: `private-thinklet-${UID}` } });
     assert.equal(ok.body.auth, rt.channelAuth('1234.1234', `private-thinklet-${UID}`, docKeys));
+    // The shared Home wall channel is open to every signed-in user.
+    const feed = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: 'private-thinklet-feed' } });
+    assert.equal(feed.body.auth, rt.channelAuth('1234.1234', 'private-thinklet-feed', docKeys));
     // Someone else's channel is refused.
     const other = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: 'private-thinklet-22222222-2222-4222-8222-222222222222' } });
     assert.equal(other.status, 403);
@@ -487,4 +490,50 @@ test('history: entries older than 30 days are deleted', async () => {
   await call(history, { method: 'POST', token: t, body: { kind: 'Corrected', before: 'new', after: 'new' } });
   const list = (await call(history, { token: t })).body.history;
   assert.deepEqual(list.map((h) => h.before), ['new']);
+});
+
+// ------------------------------------------------------------- Home wall
+
+const posts = (await import('../api/posts.js')).default;
+
+async function userToken(email) {
+  const u = await repo.createUser({ email, password_hash: 'x', verified: true });
+  return { id: u.id, t: token(u.id) };
+}
+
+test('posts: everyone sees the wall; author is the name before @', async () => {
+  const ali = await userToken('ali@example.com');
+  const sara = await userToken('sara@example.com');
+  const r = await call(posts, { method: 'POST', token: ali.t, body: { body: '  Hello everyone!  ' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.post.body, 'Hello everyone!');
+  assert.equal(r.body.post.author, 'ali');
+  assert.equal(r.body.post.user_id, undefined); // no ids or emails leak
+
+  const seen = (await call(posts, { token: sara.t })).body.posts;
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].author, 'ali');
+  assert.equal(seen[0].mine, false);
+  assert.equal(seen[0].can_delete, false);
+  assert.equal(JSON.stringify(seen).includes('example.com'), false);
+
+  // Only the author can delete it.
+  assert.equal((await call(posts, { method: 'DELETE', token: sara.t, query: { id: seen[0].id } })).status, 404);
+  assert.equal((await call(posts, { method: 'DELETE', token: ali.t, query: { id: seen[0].id } })).status, 200);
+  assert.deepEqual((await call(posts, { token: sara.t })).body.posts, []);
+});
+
+test('posts: empty, too long and too fast are refused; owner can delete any', async () => {
+  const ali = await userToken('ali@example.com');
+  assert.equal((await call(posts, { method: 'POST', token: ali.t, body: { body: '   ' } })).status, 400);
+  assert.equal((await call(posts, { method: 'POST', token: ali.t, body: { body: 'x'.repeat(1001) } })).status, 400);
+  const first = await call(posts, { method: 'POST', token: ali.t, body: { body: 'one' } });
+  assert.equal((await call(posts, { method: 'POST', token: ali.t, body: { body: 'two' } })).status, 429);
+  assert.equal((await call(posts, { token: null })).status, 401);
+
+  // The original login (APP_USERNAME 'me') is the owner and can remove spam.
+  const owner = await userToken('me');
+  const list = (await call(posts, { token: owner.t })).body.posts;
+  assert.equal(list[0].can_delete, true);
+  assert.equal((await call(posts, { method: 'DELETE', token: owner.t, query: { id: first.body.post.id } })).status, 200);
 });

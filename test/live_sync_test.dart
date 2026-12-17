@@ -174,7 +174,7 @@ void main() {
         'private-thinklet',
       );
     await tester.pump();
-    expect(events, ['notes', 'history']);
+    expect(events, ['notes', 'history', 'posts']);
     expect(a.socketId, '2.2');
 
     // Pusher says don't come back (e.g. app disabled): no more retries.

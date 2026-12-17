@@ -18,6 +18,7 @@ setRepo(memoryRepo());
 const routes = {
   login: (await import('./api/login.js')).default,
   auth: (await import('./api/auth.js')).default,
+  posts: (await import('./api/posts.js')).default,
   claude: (await import('./api/claude.js')).default,
   history: (await import('./api/history.js')).default,
   notes: (await import('./api/notes.js')).default,

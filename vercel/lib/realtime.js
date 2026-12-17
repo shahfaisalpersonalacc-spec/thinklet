@@ -11,6 +11,9 @@ import { requireAuth } from './auth.js';
 /** Each user's own private channel. */
 export const channelFor = (uid) => `private-thinklet-${uid}`;
 
+/** The Home wall: every signed-in user listens here for new posts. */
+export const FEED_CHANNEL = 'private-thinklet-feed';
+
 function env() {
   const { PUSHER_APP_ID: appId, PUSHER_KEY: key, PUSHER_SECRET: secret } = process.env;
   const cluster = process.env.PUSHER_CLUSTER || 'mt1';
@@ -23,7 +26,13 @@ export const realtimeEnabled = () => env() !== null;
 export function clientConfig(uid) {
   const e = env();
   return e
-    ? { enabled: true, key: e.key, cluster: e.cluster, channel: channelFor(uid) }
+    ? {
+        enabled: true,
+        key: e.key,
+        cluster: e.cluster,
+        channel: channelFor(uid),
+        feed: FEED_CHANNEL,
+      }
     : { enabled: false };
 }
 
@@ -51,14 +60,14 @@ export function signedEventsQuery(body, timestamp, e = env()) {
 }
 
 /**
- * Tells [uid]'s open apps that [event] happened ("notes", "history"). [socketId]:
- * the app that made the change, which already knows. Never throws: a
- * missed live update must not fail the save itself.
+ * Tells the apps listening on [channel] that [event] happened ("notes",
+ * "history", "posts"). [socketId]: the app that made the change, which
+ * already knows. Never throws: a missed live update must not fail the save.
  */
-export async function announce(event, socketId, uid, { fetchImpl = fetch } = {}) {
+export async function announce(event, socketId, channel, { fetchImpl = fetch } = {}) {
   const e = env();
   if (!e) return;
-  const payload = { name: event, channels: [channelFor(uid)], data: '{}' };
+  const payload = { name: event, channels: [channel], data: '{}' };
   if (typeof socketId === 'string' && /^\d+\.\d+$/.test(socketId)) {
     payload.socket_id = socketId;
   }
@@ -80,9 +89,9 @@ export const socketIdOf = (req) => req.headers?.['x-socket-id'];
 
 /**
  * Wraps a route's handlers so every successful change (anything but GET)
- * announces [event] to the other open apps.
+ * announces [event]: to the user's own apps, or with [feed] to everyone.
  */
-export function announcing(event, methods) {
+export function announcing(event, methods, { feed = false } = {}) {
   return Object.fromEntries(
     Object.entries(methods).map(([method, fn]) => [
       method,
@@ -90,7 +99,8 @@ export function announcing(event, methods) {
         ? fn
         : async (req, res) => {
             const out = await fn(req, res);
-            await announce(event, socketIdOf(req), requireAuth(req));
+            const channel = feed ? FEED_CHANNEL : channelFor(requireAuth(req));
+            await announce(event, socketIdOf(req), channel);
             return out;
           },
     ]),

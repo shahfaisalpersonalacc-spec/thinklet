@@ -10,6 +10,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
   const history = [];
   const notes = [];
   const folders = [];
+  const posts = [];
   const copy = (n) => n && { ...n, tags: [...n.tags] };
   const lower = (s) => String(s).toLowerCase();
   const mine = (uid) => (x) => x.user_id === uid;
@@ -20,6 +21,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
     history,
     notes,
     folders,
+    posts,
 
     // ------------------------------------------------------------- users
     findUserByEmail: async (email) => {
@@ -186,6 +188,32 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       for (let i = notes.length - 1; i >= 0; i--) {
         if (notes[i].deleted_at && notes[i].deleted_at < cutoff) notes.splice(i, 1);
       }
+    },
+
+    // ------------------------------------------------------------- posts
+    listPosts: async (limit, before) =>
+      posts
+        .filter((p) => !before || p.created_at < new Date(before))
+        .sort((a, b) => b.created_at - a.created_at)
+        .slice(0, limit)
+        .map((p) => ({ ...p })),
+
+    createPost: async (uid, author, text) => {
+      // Real time (not the test clock): the posting wait compares with Date.now().
+      const p = { id: randomUUID(), user_id: uid, author, body: text, created_at: new Date() };
+      posts.push(p);
+      return { ...p };
+    },
+
+    lastPost: async (uid) => {
+      const mine = posts.filter((p) => p.user_id === uid);
+      return mine.length ? { ...mine.reduce((a, b) => (a.created_at > b.created_at ? a : b)) } : null;
+    },
+
+    deletePost: async (uid, id, { anyone = false } = {}) => {
+      const i = posts.findIndex((p) => p.id === id && (anyone || p.user_id === uid));
+      if (i >= 0) posts.splice(i, 1);
+      return i >= 0;
     },
 
     // ----------------------------------------------------------- folders

@@ -14,6 +14,7 @@ import 'package:thinklet/main.dart';
 class FakeBackend {
   final notes = <Map<String, dynamic>>[];
   final folders = <Map<String, dynamic>>[];
+  final posts = <Map<String, dynamic>>[]; // the Home wall, oldest first
   // Accounts made through sign-up; every emailed code is [code].
   final accounts = <String, ({String password, bool verified})>{};
   final authCalls = <String>[];
@@ -133,6 +134,22 @@ class FakeBackend {
             })
             .where((n) => q['folder'] == null || n['folder_id'] == q['folder']);
         return _json({'notes': list.toList()});
+      case ('GET', 'posts'):
+        return _json({'posts': posts.reversed.toList()});
+      case ('POST', 'posts'):
+        final p = {
+          'id': 'p${++_id}',
+          'author': 'me',
+          'body': (body['body'] as String).trim(),
+          'created_at': _now(),
+          'mine': true,
+          'can_delete': true,
+        };
+        posts.add(p);
+        return _json({'post': p});
+      case ('DELETE', 'posts'):
+        posts.removeWhere((p) => p['id'] == q['id']);
+        return _json({'ok': true});
       case ('GET', 'folders'):
         return _json({
           'folders': [
@@ -564,6 +581,54 @@ void main() {
     await settle(tester);
     expect(x('One'), x('Two'));
     expect(prefs.getString('thinklet.notesLayout'), 'list');
+  });
+
+  testWidgets('Home wall: read posts, share one, delete your own', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    server.posts.add({
+      'id': 'p0',
+      'author': 'sara',
+      'body': 'Good morning everyone',
+      'created_at': '2026-11-20T09:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget);
+    expect(find.text('Good morning everyone'), findsOneWidget);
+    expect(find.text('sara'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Delete post by sara'),
+      findsNothing,
+    ); // not mine
+
+    await tester.enterText(find.byType(TextField), '  Hello from Thinklet  ');
+    await settle(tester);
+    expect(find.text('19 / 1000'), findsOneWidget); // counts trimmed text
+    await tester.tap(find.text('Share'));
+    await settle(tester);
+    expect(server.posts.last['body'], 'Hello from Thinklet');
+    expect(find.text('Hello from Thinklet'), findsOneWidget);
+    expect(find.text('me (you)'), findsOneWidget);
+    // Newest first.
+    expect(
+      tester.getTopLeft(find.text('Hello from Thinklet')).dy,
+      lessThan(tester.getTopLeft(find.text('Good morning everyone')).dy),
+    );
+
+    await tester.tap(find.bySemanticsLabel('Delete post by me'));
+    await settle(tester);
+    await tester.tap(find.text('Delete').last); // the dialog's button
+    await settle(tester);
+    expect(server.posts.map((p) => p['id']), ['p0']);
+    expect(find.text('Hello from Thinklet'), findsNothing);
+
+    // Reopens on Home next time (the tab is remembered).
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('thinklet.tab'), 'home');
   });
 
   testWidgets('an empty new note is thrown away on close', (tester) async {

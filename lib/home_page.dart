@@ -13,6 +13,7 @@ import 'api.dart';
 import 'claude_service.dart';
 import 'diff.dart';
 import 'live_sync.dart';
+import 'home_feed.dart';
 import 'notes/notes_page.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
@@ -24,7 +25,7 @@ const _noKeyMessage =
     'No API key. Add ANTHROPIC_API_KEY to .env and run with '
     '--dart-define-from-file=.env';
 
-enum AppTab { write, notes }
+enum AppTab { home, write, notes }
 
 enum Mode { correct, translate }
 
@@ -144,6 +145,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (!mounted) return;
     if (event == 'history') _loadHistory();
     if (event == 'notes') _notesKey.currentState?.liveRefresh();
+    if (event == 'posts') _homeKey.currentState?.liveRefresh();
   }
 
   // Notes needs the backend; without one, always Write.
@@ -170,6 +172,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   final _notesKey = GlobalKey<NotesPageState>();
+  final _homeKey = GlobalKey<HomeFeedState>();
   // "Save to notes": result fingerprint -> saved (true) or saving (false).
   final _savedNotes = <String, bool>{};
 
@@ -907,7 +910,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                                   _mobileHeader(),
                                   const SizedBox(height: 16),
                                 ],
-                                Expanded(child: _notesPage(wide: false)),
+                                Expanded(
+                                  child: _tab == AppTab.home
+                                      ? _homeFeed()
+                                      : _notesPage(wide: false),
+                                ),
                               ],
                             ),
                           ),
@@ -1088,6 +1095,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           excluding: _histOpen,
           child: _tab == AppTab.notes
               ? _webNotes()
+              : _tab == AppTab.home
+              ? _webHome()
               : fit
               ? _webPage(c, fit: true)
               : SingleChildScrollView(child: _webPage(c, fit: false)),
@@ -1162,6 +1171,34 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       ),
     );
   }
+
+  /// Wide Home tab: header, then the wall in a readable column.
+  Widget _webHome() => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1160),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _webHeader(),
+            const SizedBox(height: 16),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: _homeFeed(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _homeFeed() =>
+      HomeFeed(key: _homeKey, api: widget.api!, onAuthExpired: _signOut);
 
   /// Wide Notes tab: header, then the list and editor side by side.
   Widget _webNotes() => Center(
@@ -1249,7 +1286,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
 
     return Container(
-      width: stretch ? double.infinity : 240,
+      width: stretch ? double.infinity : 340,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: TC.card,
@@ -1258,6 +1295,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       ),
       child: Row(
         children: [
+          seg(AppTab.home, 'Home', Icons.home_outlined),
+          const SizedBox(width: 4),
           seg(AppTab.write, 'Write', Icons.edit_outlined),
           const SizedBox(width: 4),
           seg(AppTab.notes, 'Notes', Icons.description_outlined),
