@@ -626,35 +626,46 @@ class _NoteEditorState extends State<NoteEditor> {
     ],
   );
 
-  /// Colour picker: a circle per colour (wraps onto two rows on phones),
-  /// the chosen one ringed in ink.
-  Widget _colors() => Wrap(
-    alignment: WrapAlignment.center,
-    children: [
-      for (final e in noteColors.entries)
-        Semantics(
-          button: true,
-          selected: _note.color == e.key,
-          label: 'Colour ${e.key}',
-          child: Tooltip(
-            message: e.key == 'none' ? 'No colour' : e.key,
-            child: GestureDetector(
-              onTap: () => _change({'color': e.key}, now: true),
-              child: SizedBox(
-                width: 44,
-                height: 44,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: e.value ?? TC.card,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: _note.color == e.key ? TC.ink : TC.veil2,
-                        width: _note.color == e.key ? 3 : 1.5,
-                      ),
+  /// Colour picker: one row of circles, the chosen one ringed in ink. Spread
+  /// across the width when they fit; on phones the row scrolls sideways.
+  Widget _colors() => LayoutBuilder(
+    builder: (context, c) => SingleChildScrollView(
+      key: const ValueKey('note-colours'),
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: c.maxWidth),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: _colorCircles(),
+        ),
+      ),
+    ),
+  );
+
+  List<Widget> _colorCircles() => [
+    for (final e in noteColors.entries)
+      Semantics(
+        button: true,
+        selected: _note.color == e.key,
+        label: 'Colour ${e.key}',
+        child: Tooltip(
+          message: e.key == 'none' ? 'No colour' : e.key,
+          child: GestureDetector(
+            onTap: () => _change({'color': e.key}, now: true),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: e.value ?? TC.card,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: _note.color == e.key ? TC.ink : TC.veil2,
+                      width: _note.color == e.key ? 3 : 1.5,
                     ),
                   ),
                 ),
@@ -662,8 +673,8 @@ class _NoteEditorState extends State<NoteEditor> {
             ),
           ),
         ),
-    ],
-  );
+      ),
+  ];
 
   Widget _plainBody({required bool web}) => TextField(
     controller: _body,
