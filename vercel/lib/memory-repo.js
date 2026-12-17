@@ -2,7 +2,7 @@
 // Used by the backend tests and the local dev server (no database needed).
 
 import { randomUUID } from 'node:crypto';
-import { NOTE_FIELDS, TRASH_DAYS } from './db.js';
+import { HISTORY_DAYS, NOTE_FIELDS, TRASH_DAYS } from './db.js';
 
 export function memoryRepo({ now = () => new Date() } = {}) {
   const users = [];
@@ -172,6 +172,13 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       const i = notes.findIndex((x) => x.id === id && x.user_id === uid && x.deleted_at);
       if (i >= 0) notes.splice(i, 1);
       return i >= 0;
+    },
+
+    purgeOldHistory: async () => {
+      const cutoff = now() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (history[i].created_at < cutoff) history.splice(i, 1);
+      }
     },
 
     purgeOldTrash: async () => {

@@ -2612,7 +2612,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
+          Text(
+            'History is kept for 30 days, then deleted.',
+            style: inter(size: 13, color: TC.muted),
+          ),
+          const SizedBox(height: 14),
           Expanded(
             child: _history.isEmpty
                 ? Column(
@@ -2635,7 +2640,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 250),
                         child: Text(
-                          'Nothing here yet. Lines you correct, translate or rewrite are saved here.',
+                          'Nothing here yet. Lines you correct, translate or rewrite are saved here for 30 days.',
                           textAlign: TextAlign.center,
                           style: inter(size: 14, height: 1.5, color: TC.muted),
                         ),

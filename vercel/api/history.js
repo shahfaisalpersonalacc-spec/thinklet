@@ -1,4 +1,4 @@
-// GET    /api/history?limit=100   newest first
+// GET    /api/history?limit=100   newest first (entries over 30 days old are deleted)
 // POST   /api/history {kind, before, after}
 // DELETE /api/history?id=…        one entry
 // DELETE /api/history?all=1       everything
@@ -12,7 +12,9 @@ export default route(announcing('history', {
   GET: async (req) => {
     const uid = requireAuth(req);
     const limit = Math.min(Math.max(Number(req.query?.limit) || 100, 1), 500);
-    return { history: await getRepo().listHistory(uid, limit) };
+    const repo = getRepo();
+    await repo.purgeOldHistory(); // history is kept for 30 days
+    return { history: await repo.listHistory(uid, limit) };
   },
 
   POST: async (req) => {

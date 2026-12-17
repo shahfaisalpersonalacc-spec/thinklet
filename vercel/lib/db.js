@@ -21,6 +21,8 @@ export const NOTE_FIELDS = [
 ];
 
 export const TRASH_DAYS = 30;
+/** History entries older than this are deleted. */
+export const HISTORY_DAYS = 30;
 
 let repo;
 
@@ -245,6 +247,9 @@ function sqlRepo(sql) {
           [id, uid],
         )
       ).length > 0,
+
+    purgeOldHistory: () =>
+      q(`delete from history where created_at < now() - interval '${HISTORY_DAYS} days'`),
 
     purgeOldTrash: () =>
       q(`delete from notes where deleted_at < now() - interval '${TRASH_DAYS} days'`),

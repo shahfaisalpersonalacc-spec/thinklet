@@ -479,3 +479,12 @@ test('accounts: with APP_EMAIL from the start, the first sign-in can use the ema
     delete process.env.APP_EMAIL;
   }
 });
+
+test('history: entries older than 30 days are deleted', async () => {
+  const t = token();
+  await call(history, { method: 'POST', token: t, body: { kind: 'Corrected', before: 'old', after: 'old' } });
+  clock += 31 * 24 * 3600 * 1000; // a month passes
+  await call(history, { method: 'POST', token: t, body: { kind: 'Corrected', before: 'new', after: 'new' } });
+  const list = (await call(history, { token: t })).body.history;
+  assert.deepEqual(list.map((h) => h.before), ['new']);
+});
