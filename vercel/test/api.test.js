@@ -447,3 +447,35 @@ test("accounts: the original login's name can't be taken by sign-up", async () =
     setMailSender(null);
   }
 });
+
+test('accounts: APP_EMAIL moves the original account to an email login', async () => {
+  // The owner signed in once with the old username (account made, data kept).
+  const first = await call(login, { method: 'POST', body: { username: 'me', password: 'pa55word' } });
+  const uid = verifyToken(first.body.token);
+  process.env.APP_EMAIL = 'Owner@Example.com';
+  try {
+    const byEmail = await call(login, { method: 'POST', body: { email: 'owner@example.com', password: 'pa55word' } });
+    assert.equal(byEmail.status, 200);
+    assert.equal(verifyToken(byEmail.body.token), uid); // same account, same data
+    assert.equal(repo.users.length, 1);
+    assert.equal(repo.users[0].email, 'owner@example.com');
+    // The old username still works, and the email can't be signed up.
+    const byName = await call(login, { method: 'POST', body: { email: 'me', password: 'pa55word' } });
+    assert.equal(verifyToken(byName.body.token), uid);
+    assert.equal((await act('register', { email: 'owner@example.com', password: 'otherpassword' })).status, 409);
+  } finally {
+    delete process.env.APP_EMAIL;
+    setMailSender(null);
+  }
+});
+
+test('accounts: with APP_EMAIL from the start, the first sign-in can use the email', async () => {
+  process.env.APP_EMAIL = 'owner@example.com';
+  try {
+    const r = await call(login, { method: 'POST', body: { email: 'owner@example.com', password: 'pa55word' } });
+    assert.equal(r.status, 200);
+    assert.equal(repo.users[0].email, 'owner@example.com');
+  } finally {
+    delete process.env.APP_EMAIL;
+  }
+});

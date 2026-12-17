@@ -73,7 +73,9 @@ export function requireAuth(req) {
 export function legacyAccount() {
   const username = process.env.APP_USERNAME;
   const password = process.env.APP_PASSWORD;
-  return username && password ? { username, password } : null;
+  // APP_EMAIL: the owner's real email; their account signs in with it.
+  const email = process.env.APP_EMAIL?.trim().toLowerCase() || null;
+  return username && password ? { username, password, email } : null;
 }
 
 // ---------------------------------------------------------------- passwords

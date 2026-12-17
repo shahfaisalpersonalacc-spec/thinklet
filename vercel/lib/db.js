@@ -126,12 +126,13 @@ function sqlRepo(sql) {
         [email, password_hash, verified],
       ),
 
-    updateUser: (id, { password_hash, verified }) =>
+    updateUser: (id, { password_hash, verified, email }) =>
       one(
         `update users set password_hash = coalesce($2, password_hash),
-                          verified = coalesce($3, verified)
+                          verified = coalesce($3, verified),
+                          email = coalesce($4, email)
          where id = $1 returning *`,
-        [id, password_hash ?? null, verified ?? null],
+        [id, password_hash ?? null, verified ?? null, email ?? null],
       ),
 
     /** Gives data from before accounts (no owner) to [uid]. */

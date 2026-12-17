@@ -18,7 +18,11 @@ const actions = {
     // The original login's name is reserved for it (it becomes an account
     // the first time it signs in).
     const legacy = legacyAccount();
-    if (user?.verified || (legacy && sameText(email, legacy.username.toLowerCase()))) {
+    const reserved =
+      legacy &&
+      (sameText(email, legacy.username.toLowerCase()) ||
+        (legacy.email !== null && sameText(email, legacy.email)));
+    if (user?.verified || reserved) {
       throw new HttpError(409, 'There is already an account with this email. Sign in instead.');
     }
     if (user) {

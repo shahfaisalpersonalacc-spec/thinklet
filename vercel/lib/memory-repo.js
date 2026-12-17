@@ -38,11 +38,12 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       return { ...u };
     },
 
-    updateUser: async (id, { password_hash, verified }) => {
+    updateUser: async (id, { password_hash, verified, email }) => {
       const u = users.find((x) => x.id === id);
       if (!u) return null;
       if (password_hash != null) u.password_hash = password_hash;
       if (verified != null) u.verified = verified;
+      if (email != null) u.email = email;
       return { ...u };
     },
 
