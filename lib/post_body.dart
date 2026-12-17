@@ -107,7 +107,7 @@ class _PostBodyState extends State<PostBody> {
           if (i > 0) const SizedBox(height: 8),
           p.code
               ? CodeBlock(p.text, lang: p.lang)
-              : Text(p.text, style: inter(size: 15, height: 1.55)),
+              : SelectableText(p.text, style: inter(size: 15, height: 1.55)),
         ],
         if (long)
           Align(
