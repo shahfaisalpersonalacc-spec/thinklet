@@ -41,6 +41,14 @@ class HomeFeedState extends State<HomeFeed> {
   final _text = TextEditingController();
   final _code = TextEditingController();
   final _scroll = ScrollController();
+  // Keyboard: Enter posts from the message box (Shift+Enter = new line);
+  // in the code box Enter is a new line and Ctrl/Cmd+Enter posts.
+  late final _textFocus = FocusNode(
+    onKeyEvent: (_, e) => _enterKey(e, code: false),
+  );
+  late final _codeFocus = FocusNode(
+    onKeyEvent: (_, e) => _enterKey(e, code: true),
+  );
   List<Post> _posts = const [];
   final _saved = <String>{}; // posts saved to notes this session
   final _saving = <String>{};
@@ -67,6 +75,8 @@ class HomeFeedState extends State<HomeFeed> {
     _text.dispose();
     _code.dispose();
     _scroll.dispose();
+    _textFocus.dispose();
+    _codeFocus.dispose();
     _copyTimer?.cancel();
     _liveDebounce?.cancel();
     super.dispose();
@@ -107,6 +117,20 @@ class HomeFeedState extends State<HomeFeed> {
         _error = null;
       }
     });
+  }
+
+  KeyEventResult _enterKey(KeyEvent e, {required bool code}) {
+    final enter =
+        e.logicalKey == LogicalKeyboardKey.enter ||
+        e.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!enter || e is KeyUpEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    final send = code
+        ? keys.isControlPressed || keys.isMetaPressed
+        : !keys.isShiftPressed;
+    if (!send) return KeyEventResult.ignored; // a new line
+    if (e is KeyDownEvent) _share();
+    return KeyEventResult.handled;
   }
 
   /// Infinite scroll: fetch older posts when near the bottom.
@@ -379,6 +403,7 @@ class HomeFeedState extends State<HomeFeed> {
             label: 'Your post',
             child: TextField(
               controller: _text,
+              focusNode: _textFocus,
               minLines: _codeMode ? 1 : 2,
               maxLines: 8,
               keyboardType: TextInputType.multiline,
@@ -405,6 +430,7 @@ class HomeFeedState extends State<HomeFeed> {
                 label: 'Your code',
                 child: TextField(
                   controller: _code,
+                  focusNode: _codeFocus,
                   minLines: 4,
                   maxLines: 14,
                   keyboardType: TextInputType.multiline,

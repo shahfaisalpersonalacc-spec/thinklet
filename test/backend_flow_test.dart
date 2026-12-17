@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -740,6 +741,38 @@ void main() {
     // Reopens on Home next time (the tab is remembered).
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('thinklet.tab'), 'home');
+  });
+
+  testWidgets('Home share box: Enter posts, Shift+Enter does not', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    await tester.tap(find.byType(TextField).first);
+    await tester.enterText(find.byType(TextField).first, 'line one');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await settle(tester);
+    expect(server.posts, isEmpty); // Shift+Enter: just a new line
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(server.posts.single['body'], 'line one');
+
+    // Code box: Enter is a new line; Ctrl+Enter posts.
+    await tester.tap(find.bySemanticsLabel('Code off'));
+    await settle(tester);
+    await tester.tap(find.byType(TextField).at(1));
+    await tester.enterText(find.byType(TextField).at(1), 'ls -la');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(server.posts.length, 1);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(server.posts.length, 2);
   });
 
   testWidgets('Home wall: older posts load as you scroll', (tester) async {
