@@ -213,6 +213,11 @@ class _LoginPageState extends State<LoginPage> {
   }) => Semantics(
     label: label,
     child: TextField(
+      // A fresh field each time the eye is toggled. On the web, switching
+      // an existing field between hidden and shown left its browser input
+      // detached: it looked focused but ignored typing (after an error,
+      // the password couldn't be fixed). Same controller, so text is kept.
+      key: ValueKey('$label-$_show'),
       controller: controller,
       focusNode: focus,
       obscureText: !_show,
@@ -228,7 +233,11 @@ class _LoginPageState extends State<LoginPage> {
           padding: const EdgeInsets.only(right: 4),
           child: IconButton(
             tooltip: _show ? 'Hide password' : 'Show password',
-            onPressed: () => setState(() => _show = !_show),
+            onPressed: () {
+              // Let go of the old field cleanly before it's replaced.
+              FocusManager.instance.primaryFocus?.unfocus();
+              setState(() => _show = !_show);
+            },
             icon: Icon(
               _show ? Icons.visibility_off_outlined : Icons.visibility_outlined,
               size: 19,
