@@ -35,6 +35,18 @@ class Offline extends ApiException {
   Offline() : super("You're offline. Check your connection and try again.");
 }
 
+/// The signed-in user. Older accounts may have no [username] yet.
+class Profile {
+  const Profile({this.username, required this.email});
+  factory Profile.fromJson(Map<String, dynamic> j) =>
+      Profile(username: j['username'] as String?, email: j['email'] as String);
+  final String? username;
+  final String email;
+
+  /// Shown as the name: the username, else the part of the email before @.
+  String get name => username ?? email.split('@').first;
+}
+
 /// A message on the Home wall.
 class Post {
   Post({
@@ -222,6 +234,12 @@ class ApiClient {
   // -------------------------------------------------------- Home wall
 
   /// Newest posts first; [before]: older ones (for "load more").
+  Future<Profile> me() async => Profile.fromJson(await _send('GET', 'me'));
+
+  Future<Profile> setUsername(String username) async => Profile.fromJson(
+    await _send('PATCH', 'me', body: {'username': username}),
+  );
+
   Future<List<Post>> posts({DateTime? before}) async {
     final j = await _send(
       'GET',

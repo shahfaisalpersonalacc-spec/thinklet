@@ -213,6 +213,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   final _history = <HistoryEntry>[];
   final _removing = <String>{};
   bool _histOpen = false;
+  Profile? _profile; // for the profile button (null until loaded)
   int _seq = 0;
 
   final _copied = <String, bool>{};
@@ -232,6 +233,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _lastText = _input.text;
     _input.addListener(_onTextChanged);
     _loadHistory();
+    _loadProfile();
     // Live sync: other devices' changes show up here without Reload.
     final api = widget.api;
     if (api != null) _live = LiveSync(api, onEvent: _onLiveEvent)..start();
@@ -750,6 +752,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   /// With a backend, history lives on the server; this list mirrors it.
+  Future<void> _loadProfile() async {
+    final api = widget.api;
+    if (api == null) return;
+    try {
+      final p = await api.me();
+      if (mounted) setState(() => _profile = p);
+    } on ApiException {
+      // The button still works (shows "?"); expired sign-ins show elsewhere.
+    }
+  }
+
   Future<void> _loadHistory() async {
     final api = widget.api;
     if (api == null) return;
@@ -1311,15 +1324,172 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   // ---------------------------------------------------------------- pieces
 
-  Widget _signOutButton() => Tooltip(
-    message: 'Sign out',
-    child: RoundIconButton(
-      icon: Icons.logout_rounded,
-      label: 'Sign out',
-      onTap: _signOut,
-      color: TC.muted,
+  /// Signed in to the backend: the profile menu holds theme and sign out.
+  bool get _signedIn => widget.api != null && widget.onSignOut != null;
+
+  /// Round button with the user's initial; opens [_openProfile].
+  Widget _profileButton() {
+    final name = _profile?.name ?? '';
+    return Tooltip(
+      message: 'Profile',
+      child: Pressable(
+        onTap: _openProfile,
+        label: 'Profile',
+        radius: 22,
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: TC.berry),
+          child: ExcludeSemantics(
+            child: Text(
+              name.isEmpty ? '?' : name[0].toUpperCase(),
+              style: inter(
+                size: 17,
+                weight: FontWeight.w800,
+                color: TC.onBerry,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Profile menu (top right): name and email, username, theme, sign out.
+  Future<void> _openProfile() async {
+    final action = await showDialog<String>(
+      context: context,
+      barrierColor: Colors.black26,
+      builder: (c) => SafeArea(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 64, 16, 16),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: AppTheme.dark,
+              builder: (c, dark, _) => Material(
+                color: TC.card,
+                elevation: 8,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  width: 280,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: TC.line, width: 1.5),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _profile?.name ?? '…',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: inter(size: 16, weight: FontWeight.w800),
+                            ),
+                            if (_profile != null)
+                              Text(
+                                _profile!.email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: inter(size: 13, color: TC.muted),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: TC.line),
+                      const SizedBox(height: 4),
+                      _menuRow(
+                        Icons.badge_outlined,
+                        _profile?.username == null
+                            ? 'Choose a username'
+                            : 'Change username',
+                        () => Navigator.pop(c, 'rename'),
+                      ),
+                      _menuRow(
+                        dark
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        dark ? 'Switch to light mode' : 'Switch to dark mode',
+                        AppTheme.toggle,
+                      ),
+                      _menuRow(
+                        Icons.logout_rounded,
+                        'Sign out',
+                        () => Navigator.pop(c, 'signout'),
+                        color: TC.roseD,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'signout') _signOut();
+    if (action == 'rename') _changeUsername();
+  }
+
+  Widget _menuRow(
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    Color? color,
+  }) => Pressable(
+    onTap: onTap,
+    label: label,
+    radius: 14,
+    lift: false,
+    child: SizedBox(
+      height: 48,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: ExcludeSemantics(
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: color ?? TC.ink),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: inter(
+                    size: 15,
+                    weight: FontWeight.w600,
+                    color: color ?? TC.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     ),
   );
+
+  /// Asks for a new username and saves it (the user's posts follow).
+  Future<void> _changeUsername() async {
+    final api = widget.api;
+    if (api == null) return;
+    final saved = await showDialog<Profile>(
+      context: context,
+      builder: (_) => _UsernameDialog(api: api, current: _profile?.username),
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _profile = saved);
+    _homeKey.currentState?.liveRefresh(); // posts show the new name
+  }
 
   Widget _historyButton() => Tooltip(
     message: 'History',
@@ -1343,13 +1513,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
       ),
       const Spacer(),
-      const ThemeToggle(),
-      const SizedBox(width: 8),
+      if (!_signedIn) ...[const ThemeToggle(), const SizedBox(width: 8)],
       _historyButton(),
-      if (widget.onSignOut != null) ...[
-        const SizedBox(width: 8),
-        _signOutButton(),
-      ],
+      if (_signedIn) ...[const SizedBox(width: 8), _profileButton()],
     ],
   );
 
@@ -1360,8 +1526,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       const Spacer(),
       if (widget.api != null) _tabSwitch(),
       const Spacer(),
-      const ThemeToggle(),
-      const SizedBox(width: 8),
+      if (!_signedIn) ...[const ThemeToggle(), const SizedBox(width: 8)],
       Pressable(
         onTap: () => setState(() => _histOpen = true),
         label: 'History',
@@ -1390,10 +1555,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           ),
         ),
       ),
-      if (widget.onSignOut != null) ...[
-        const SizedBox(width: 8),
-        _signOutButton(),
-      ],
+      if (_signedIn) ...[const SizedBox(width: 8), _profileButton()],
     ],
   );
 
@@ -3293,4 +3455,96 @@ class _DashedBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Asks for a new username and saves it. Owns its text controller so it
+/// lives as long as the dialog (incl. closing). Pops the saved [Profile].
+class _UsernameDialog extends StatefulWidget {
+  const _UsernameDialog({required this.api, this.current});
+
+  final ApiClient api;
+  final String? current;
+
+  @override
+  State<_UsernameDialog> createState() => _UsernameDialogState();
+}
+
+class _UsernameDialogState extends State<_UsernameDialog> {
+  late final _text = TextEditingController(text: widget.current);
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _text.text.trim();
+    if (_busy) return;
+    if (!RegExp(r'^[a-zA-Z0-9_.]{3,20}$').hasMatch(name)) {
+      setState(() => _error = 'Use 3-20 letters, numbers, _ or .');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final p = await widget.api.setUsername(name);
+      if (mounted) Navigator.pop(context, p);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Username', style: grotesk(size: 20)),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          label: 'New username',
+          child: TextField(
+            controller: _text,
+            autofocus: true,
+            maxLength: 20,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_.]')),
+            ],
+            onSubmitted: (_) => _save(),
+            style: inter(size: 16),
+            cursorColor: TC.berry,
+            decoration: const InputDecoration(counterText: ''),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _error ?? 'Shown on your Home posts. 3-20 letters, numbers, _ or .',
+          style: inter(size: 13, color: _error != null ? TC.roseD : TC.muted),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text('Cancel', style: inter(color: TC.muted)),
+      ),
+      TextButton(
+        onPressed: _busy ? null : _save,
+        child: Text(
+          _busy ? 'Saving…' : 'Save',
+          style: inter(weight: FontWeight.w800, color: TC.berryD),
+        ),
+      ),
+    ],
+  );
 }

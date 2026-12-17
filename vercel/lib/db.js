@@ -297,6 +297,10 @@ function sqlRepo(sql) {
       one('select * from posts where user_id = $1 order by created_at desc limit 1', [uid]),
 
     /** Deletes [id]; [anyone]: the owner may delete other people's posts. */
+    /** After a username change: the user's posts show the new name. */
+    renamePostAuthor: (uid, author) =>
+      q('update posts set author = $2 where user_id = $1', [uid, author]),
+
     deletePost: async (uid, id, { anyone = false } = {}) =>
       (
         await q(

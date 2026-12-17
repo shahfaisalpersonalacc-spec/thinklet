@@ -223,6 +223,10 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       return mine.length ? { ...mine.reduce((a, b) => (a.created_at > b.created_at ? a : b)) } : null;
     },
 
+    renamePostAuthor: async (uid, author) => {
+      for (const p of posts) if (p.user_id === uid) p.author = author;
+    },
+
     deletePost: async (uid, id, { anyone = false } = {}) => {
       const i = posts.findIndex((p) => p.id === id && (anyone || p.user_id === uid));
       if (i >= 0) posts.splice(i, 1);

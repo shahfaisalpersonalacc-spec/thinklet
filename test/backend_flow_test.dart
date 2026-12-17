@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thinklet/api.dart';
 import 'package:thinklet/main.dart';
+import 'package:thinklet/theme.dart';
 
 /// In-memory stand-in for thinklet/vercel/api.
 class FakeBackend {
@@ -18,6 +19,7 @@ class FakeBackend {
   // Accounts made through sign-up; every emailed code is [code].
   final accounts = <String, ({String password, bool verified})>{};
   final usernames = <String, String>{}; // username -> email
+  String? myName = 'me_user'; // GET/PATCH /api/me
   final authCalls = <String>[];
   static const code = '123456';
   final history = <Map<String, dynamic>>[];
@@ -139,6 +141,22 @@ class FakeBackend {
             })
             .where((n) => q['folder'] == null || n['folder_id'] == q['folder']);
         return _json({'notes': list.toList()});
+      case ('GET', 'me'):
+        return _json({'username': myName, 'email': 'me@example.com'});
+      case ('PATCH', 'me'):
+        if (body['username'] == 'taken') {
+          return _json({
+            'error': {
+              'message': 'That username is taken. Try another.',
+              'code': 'username_taken',
+            },
+          }, 409);
+        }
+        myName = body['username'] as String;
+        for (final p in posts) {
+          if (p['mine'] == true) p['author'] = myName;
+        }
+        return _json({'username': myName, 'email': 'me@example.com'});
       case ('GET', 'posts'):
         // Newest first, 50 a page; ?before=<created_at> for older ones.
         final before = q['before'];
@@ -850,8 +868,40 @@ void main() {
     expect(find.text('YOUR LINE'), findsOneWidget);
   });
 
-  testWidgets('sign out button returns to login', (tester) async {
+  testWidgets('profile menu: change username, theme, sign out', (tester) async {
     await start(tester, signedIn: true);
+    expect(find.bySemanticsLabel('Sign out'), findsNothing); // inside the menu
+    await tester.tap(find.bySemanticsLabel('Profile'));
+    await settle(tester);
+    expect(find.text('me_user'), findsOneWidget);
+    expect(find.text('me@example.com'), findsOneWidget);
+
+    // Theme switch stays in the menu.
+    final wasDark = AppTheme.dark.value;
+    await tester.tap(
+      find.bySemanticsLabel(
+        wasDark ? 'Switch to light mode' : 'Switch to dark mode',
+      ),
+    );
+    await settle(tester);
+    expect(AppTheme.dark.value, !wasDark);
+    AppTheme.dark.value = wasDark;
+    await settle(tester);
+
+    await tester.tap(find.bySemanticsLabel('Change username'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'taken');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('That username is taken. Try another.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'new_name');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(server.myName, 'new_name');
+    expect(find.text('N'), findsOneWidget); // the button's new initial
+
+    await tester.tap(find.bySemanticsLabel('Profile'));
+    await settle(tester);
     await tester.tap(find.bySemanticsLabel('Sign out'));
     await settle(tester);
     expect(find.text('Welcome back'), findsOneWidget);

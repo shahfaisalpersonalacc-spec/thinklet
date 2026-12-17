@@ -616,3 +616,32 @@ test('accounts: the owner gets the old username, which sign-up cannot take', asy
     process.env.APP_USERNAME = 'me';
   }
 });
+
+const me = (await import('../api/me.js')).default;
+
+test('me: read the profile and change the username (posts follow)', async () => {
+  const ali = await userToken('ali@example.com');
+  const r = await call(me, { token: ali.t });
+  assert.deepEqual(r.body, { username: null, email: 'ali@example.com' });
+  await call(posts, { method: 'POST', token: ali.t, body: { body: 'hello' } });
+
+  assert.equal((await call(me, { method: 'PATCH', token: ali.t, body: { username: 'x' } })).status, 400);
+  const ok = await call(me, { method: 'PATCH', token: ali.t, body: { username: 'Ali_Dev' } });
+  assert.deepEqual(ok.body, { username: 'Ali_Dev', email: 'ali@example.com' });
+  const wall = (await call(posts, { token: ali.t })).body.posts;
+  assert.equal(wall[0].author, 'Ali_Dev'); // old post shows the new name
+
+  const sara = await userToken('sara@example.com');
+  const taken = await call(me, { method: 'PATCH', token: sara.t, body: { username: 'ali_dev' } });
+  assert.equal(taken.status, 409);
+  // The original login's name is reserved ('me' is too short anyway, so use one that fits).
+  process.env.APP_USERNAME = 'boss_name';
+  try {
+    assert.equal((await call(me, { method: 'PATCH', token: sara.t, body: { username: 'boss_name' } })).status, 409);
+  } finally {
+    process.env.APP_USERNAME = 'me';
+  }
+  // Keeping your own name (any capitals) is fine.
+  assert.equal((await call(me, { method: 'PATCH', token: ali.t, body: { username: 'ali_DEV' } })).status, 200);
+  assert.equal((await call(me, {})).status, 401);
+});
