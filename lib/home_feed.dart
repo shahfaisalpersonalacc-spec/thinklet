@@ -382,9 +382,9 @@ class HomeFeedState extends State<HomeFeed> {
               cursorColor: TC.berry,
               decoration: InputDecoration.collapsed(
                 hintText: _codeMode
-                    ? 'Message (optional): what is this code for?'
+                    ? 'Add a message (optional)'
                     : 'Share a thought, a tip, or paste code / curl…',
-                hintStyle: inter(size: 16, color: TC.muted),
+                hintStyle: inter(size: _codeMode ? 14 : 16, color: TC.muted),
               ),
             ),
           ),
