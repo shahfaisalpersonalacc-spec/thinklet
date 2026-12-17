@@ -120,6 +120,7 @@ class _AuthGateState extends State<_AuthGate> {
   bool _signedIn = false;
   String _draft = ''; // typed text kept across a sign-in expiry
   AppTab _tab = AppTab.write; // reopened where the user left off
+  bool _justSignedIn = false; // from the login screen (not a reopen)
 
   @override
   void initState() {
@@ -152,6 +153,7 @@ class _AuthGateState extends State<_AuthGate> {
     Session.save(token, expiresAt);
     setState(() {
       _signedIn = true;
+      _justSignedIn = true;
       // A fresh sign-in starts on Home, unless text typed before the
       // sign-in expired is waiting on Write.
       _tab = _draft.trim().isEmpty ? AppTab.home : AppTab.write;
@@ -185,6 +187,7 @@ class _AuthGateState extends State<_AuthGate> {
                 Session.saveTab(t.name);
               },
               onSignOut: _signOut,
+              justSignedIn: _justSignedIn,
             )
           : LoginPage(
               key: const ValueKey('login'),

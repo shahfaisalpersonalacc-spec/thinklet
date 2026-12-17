@@ -894,6 +894,29 @@ void main() {
     expect(find.text('YOUR LINE'), findsOneWidget);
   });
 
+  testWidgets('signing in offers to turn on notifications', (tester) async {
+    final notifier = FakeNotifier()..perm = 'default';
+    final before = Notifier.instance;
+    Notifier.instance = notifier;
+    addTearDown(() => Notifier.instance = before);
+
+    // Reopening while signed in: no question.
+    await start(tester, signedIn: true);
+    expect(find.text('Turn on notifications?'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox()); // fresh app
+    await start(tester); // login screen
+    await tester.enterText(find.byType(TextField).at(0), 'me');
+    await tester.enterText(find.byType(TextField).at(1), 'pw');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(find.text('Turn on notifications?'), findsOneWidget);
+    await tester.tap(find.text('Turn on'));
+    await settle(tester);
+    expect(notifier.perm, 'granted');
+    expect(find.text('Turn on notifications?'), findsNothing);
+  });
+
   testWidgets('new posts by others notify (not your own, not on Home)', (
     tester,
   ) async {

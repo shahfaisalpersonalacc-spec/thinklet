@@ -96,6 +96,7 @@ class HomePage extends StatefulWidget {
     this.initialTab = AppTab.write,
     this.onTabChanged,
     this.onSignOut,
+    this.justSignedIn = false,
   });
 
   /// Injected in tests; otherwise built from [api] (or the .env key).
@@ -113,6 +114,9 @@ class HomePage extends StatefulWidget {
   /// Signs out (button, or the backend rejected the sign-in). Gets the
   /// typed text so it survives signing back in.
   final void Function(String draft)? onSignOut;
+
+  /// Opened right after signing in: offer to turn on notifications.
+  final bool justSignedIn;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -241,6 +245,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _loadHistory();
     _loadProfile();
     _watchPosts();
+    if (widget.justSignedIn) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _offerNotifications(),
+      );
+    }
     // Live sync: other devices' changes show up here without Reload.
     final api = widget.api;
     if (api != null) _live = LiveSync(api, onEvent: handleLiveEvent)..start();
@@ -1396,6 +1405,46 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     return text.length > 120 ? '${text.substring(0, 119)}…' : text;
+  }
+
+  /// After sign-in: ask once whether to turn notifications on (only if the
+  /// browser can show them and the user hasn't allowed or blocked them).
+  Future<void> _offerNotifications() async {
+    final notifier = Notifier.instance;
+    if (!mounted || !notifier.supported || notifier.permission != 'default') {
+      return;
+    }
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        icon: Icon(
+          Icons.notifications_active_outlined,
+          color: TC.berry,
+          size: 32,
+        ),
+        title: Text('Turn on notifications?', style: grotesk(size: 20)),
+        content: Text(
+          'Get a notification when someone shares a new post on Home.',
+          style: inter(size: 14, height: 1.5, color: TC.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text('Not now', style: inter(color: TC.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(
+              'Turn on',
+              style: inter(weight: FontWeight.w800, color: TC.berryD),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    // Still within the tap, so the browser shows its own prompt.
+    if (await notifier.request() == 'granted') _watchPosts();
   }
 
   /// Profile menu: ask for permission, or explain how to change it.
