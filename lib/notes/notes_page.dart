@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -170,6 +171,7 @@ class NotesPageState extends State<NotesPage> {
   void dispose() {
     _searchDebounce?.cancel();
     _liveDebounce?.cancel();
+    _filterScroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -839,23 +841,39 @@ class NotesPageState extends State<NotesPage> {
         icon: Icons.delete_outline_rounded,
       ),
     ];
-    // Wide: chips wrap onto lines. Phone: one row that scrolls sideways.
-    if (widget.wide) {
-      return Wrap(
-        key: const ValueKey('note-filters'),
-        runSpacing: 8,
-        children: chips,
-      );
-    }
+    // One row that scrolls sideways: swipe, drag with the mouse, or use
+    // the mouse wheel.
     return SizedBox(
       height: 44,
-      child: ListView(
-        key: const ValueKey('note-filters'),
-        scrollDirection: Axis.horizontal,
-        children: chips,
+      child: Listener(
+        onPointerSignal: (e) {
+          if (e is PointerScrollEvent && _filterScroll.hasClients) {
+            final p = _filterScroll.position;
+            final d = e.scrollDelta.dy != 0
+                ? e.scrollDelta.dy
+                : e.scrollDelta.dx;
+            _filterScroll.jumpTo(
+              (p.pixels + d).clamp(p.minScrollExtent, p.maxScrollExtent),
+            );
+          }
+        },
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            scrollbars: false,
+            dragDevices: PointerDeviceKind.values.toSet(),
+          ),
+          child: ListView(
+            key: const ValueKey('note-filters'),
+            controller: _filterScroll,
+            scrollDirection: Axis.horizontal,
+            children: chips,
+          ),
+        ),
       ),
     );
   }
+
+  final _filterScroll = ScrollController();
 
   /// The open folder: its name, how many notes, rename and delete.
   Widget _folderHeader(Folder f) => Container(
