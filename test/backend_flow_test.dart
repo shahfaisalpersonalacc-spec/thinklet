@@ -8,7 +8,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thinklet/api.dart';
+import 'package:thinklet/home_page.dart';
 import 'package:thinklet/main.dart';
+import 'package:thinklet/notify.dart';
 import 'package:thinklet/theme.dart';
 
 /// In-memory stand-in for thinklet/vercel/api.
@@ -259,6 +261,24 @@ class FakeBackend {
   });
 }
 
+/// Records notifications instead of showing them.
+class FakeNotifier implements Notifier {
+  String perm = 'granted';
+  bool hidden = false;
+  final shown = <String>[];
+  @override
+  bool get supported => true;
+  @override
+  String get permission => perm;
+  @override
+  Future<String> request() async => perm = 'granted';
+  @override
+  bool get pageHidden => hidden;
+  @override
+  void show(String title, String body, {void Function()? onClick}) =>
+      shown.add('$title | $body');
+}
+
 void main() {
   late FakeBackend server;
 
@@ -296,7 +316,10 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await settle(tester);
     expect(find.text('Welcome back'), findsNothing);
-    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget); // sign-in opens Home
+    expect(
+      find.text('SHARE WITH EVERYONE'),
+      findsOneWidget,
+    ); // sign-in opens Home
     expect(find.bySemanticsLabel('Notes'), findsOneWidget); // header switch
     // Remembered on this device.
     final prefs = await SharedPreferences.getInstance();
@@ -869,6 +892,77 @@ void main() {
     await settle(tester);
     await reload();
     expect(find.text('YOUR LINE'), findsOneWidget);
+  });
+
+  testWidgets('new posts by others notify (not your own, not on Home)', (
+    tester,
+  ) async {
+    final notifier = FakeNotifier();
+    final before = Notifier.instance;
+    Notifier.instance = notifier;
+    addTearDown(() => Notifier.instance = before);
+    await start(tester, signedIn: true); // opens on Write
+    server.posts.add({
+      'id': 'p1',
+      'author': 'sara',
+      'body': 'old one',
+      'created_at': '2099-01-01T09:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    // First event: p1 is newer than the (empty) wall the app saw.
+    final home = tester.state(find.byType(HomePage)) as dynamic;
+    home.handleLiveEvent('posts');
+    await settle(tester);
+    notifier.shown.clear();
+
+    server.posts.add({
+      'id': 'p2',
+      'author': 'sara',
+      'body': 'Try this:\n\n```\nls -la\n```',
+      'created_at': '2099-01-01T10:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    server.posts.add({
+      'id': 'p3',
+      'author': 'me',
+      'body': 'my own',
+      'created_at': '2099-01-01T10:01:00.000Z',
+      'mine': true,
+      'can_delete': true,
+    });
+    home.handleLiveEvent('posts');
+    await settle(tester);
+    expect(notifier.shown, ['sara posted on Thinklet | Try this: ls -la']);
+
+    // Looking at the Home wall (page visible): no notification.
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    server.posts.add({
+      'id': 'p4',
+      'author': 'ali',
+      'body': 'hi',
+      'created_at': '2099-01-01T11:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    home.handleLiveEvent('posts');
+    await settle(tester);
+    expect(notifier.shown.length, 1);
+    // ...but a hidden page still gets one.
+    notifier.hidden = true;
+    server.posts.add({
+      'id': 'p5',
+      'author': 'ali',
+      'body': 'again',
+      'created_at': '2099-01-01T12:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    home.handleLiveEvent('posts');
+    await settle(tester);
+    expect(notifier.shown.last, 'ali posted on Thinklet | again');
   });
 
   testWidgets('profile menu: change username, theme, sign out', (tester) async {

@@ -13,6 +13,7 @@ import 'api.dart';
 import 'claude_service.dart';
 import 'diff.dart';
 import 'live_sync.dart';
+import 'notify.dart';
 import 'home_feed.dart';
 import 'notes/notes_page.dart';
 import 'theme.dart';
@@ -141,11 +142,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   LiveSync? _live;
 
   /// Something changed on another device or tab (see LiveSync).
-  void _onLiveEvent(String event) {
+  /// Live sync said [event] changed elsewhere. (Public so tests can call it.)
+  @visibleForTesting
+  void handleLiveEvent(String event) {
     if (!mounted) return;
     if (event == 'history') _loadHistory();
     if (event == 'notes') _notesKey.currentState?.liveRefresh();
-    if (event == 'posts') _homeKey.currentState?.liveRefresh();
+    if (event == 'posts') {
+      _homeKey.currentState?.liveRefresh();
+      _notifyNewPosts();
+    }
   }
 
   // Notes needs the backend; without one, always Write.
@@ -234,9 +240,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _input.addListener(_onTextChanged);
     _loadHistory();
     _loadProfile();
+    _watchPosts();
     // Live sync: other devices' changes show up here without Reload.
     final api = widget.api;
-    if (api != null) _live = LiveSync(api, onEvent: _onLiveEvent)..start();
+    if (api != null) _live = LiveSync(api, onEvent: handleLiveEvent)..start();
     _lifecycle = AppLifecycleListener(
       onShow: _redrawText,
       onResume: _redrawText,
@@ -1324,6 +1331,96 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   // ---------------------------------------------------------------- pieces
 
+  // ------------------------------------------------- new-post notifications
+
+  /// Newest Home post already known; later ones from others get notified.
+  DateTime? _seenPostsUntil;
+
+  /// Notifications on: note the newest post now, so only later ones notify.
+  Future<void> _watchPosts() async {
+    final api = widget.api;
+    if (api == null || Notifier.instance.permission != 'granted') return;
+    try {
+      final posts = await api.posts();
+      _seenPostsUntil = posts.isEmpty ? DateTime.now() : posts.first.at;
+    } on ApiException {
+      // Tried again on the next post event.
+    }
+  }
+
+  /// A post was added: notify about other people's new posts, unless the
+  /// user is already looking at the Home wall.
+  Future<void> _notifyNewPosts() async {
+    final api = widget.api;
+    final notifier = Notifier.instance;
+    if (api == null || notifier.permission != 'granted') return;
+    if (_seenPostsUntil == null) return _watchPosts();
+    final List<Post> posts;
+    try {
+      posts = await api.posts();
+    } on ApiException {
+      return;
+    }
+    final since = _seenPostsUntil!;
+    final fresh = posts.where((p) => p.at.isAfter(since) && !p.mine).toList();
+    if (posts.isNotEmpty && posts.first.at.isAfter(since)) {
+      _seenPostsUntil = posts.first.at;
+    }
+    if (fresh.isEmpty || !mounted) return;
+    if (!notifier.pageHidden && _tab == AppTab.home) return; // already seen
+    void open() {
+      if (mounted) _setTab(AppTab.home);
+    }
+
+    if (fresh.length > 3) {
+      notifier.show(
+        '${fresh.length} new posts on Thinklet',
+        'From ${fresh.map((p) => p.author).toSet().join(', ')}',
+        onClick: open,
+      );
+      return;
+    }
+    for (final p in fresh.reversed) {
+      notifier.show(
+        '${p.author} posted on Thinklet',
+        _preview(p.body),
+        onClick: open,
+      );
+    }
+  }
+
+  /// One short line of a post: no ``` fences, at most 120 characters.
+  static String _preview(String body) {
+    final text = body
+        .replaceAll(RegExp(r'^```.*$', multiLine: true), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return text.length > 120 ? '${text.substring(0, 119)}…' : text;
+  }
+
+  /// Profile menu: ask for permission, or explain how to change it.
+  Future<void> _notificationsTapped(BuildContext menu) async {
+    final notifier = Notifier.instance;
+    var permission = notifier.permission;
+    if (permission == 'default') permission = await notifier.request();
+    if (menu.mounted) Navigator.pop(menu);
+    if (!mounted) return;
+    if (permission == 'granted') _watchPosts();
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(switch (permission) {
+          'granted' =>
+            "Notifications are on: you'll hear about new Home posts while "
+                'Thinklet is open. To turn them off, use the browser\'s site '
+                'settings.',
+          _ =>
+            'Notifications are blocked. Allow them in the browser\'s site '
+                'settings (the icon left of the address), then reload.',
+        }),
+      ),
+    );
+  }
+
   /// Signed in to the backend: the profile menu holds theme and sign out.
   bool get _signedIn => widget.api != null && widget.onSignOut != null;
 
@@ -1420,6 +1517,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         dark ? 'Switch to light mode' : 'Switch to dark mode',
                         AppTheme.toggle,
                       ),
+                      if (Notifier.instance.supported)
+                        _menuRow(
+                          Notifier.instance.permission == 'granted'
+                              ? Icons.notifications_active_outlined
+                              : Icons.notifications_off_outlined,
+                          switch (Notifier.instance.permission) {
+                            'granted' => 'Notifications on',
+                            'denied' => 'Notifications blocked',
+                            _ => 'Turn on notifications',
+                          },
+                          () => _notificationsTapped(c),
+                        ),
                       _menuRow(
                         Icons.logout_rounded,
                         'Sign out',
