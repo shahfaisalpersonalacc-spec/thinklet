@@ -1048,10 +1048,13 @@ class NotesPageState extends State<NotesPage> {
           ),
         ],
         const SizedBox(height: 8),
+        // Tags on the left, date pinned to the right edge (both shrink to
+        // fit; with no tags the date still sits on the right).
         Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(
+            Flexible(
               child: Wrap(
                 spacing: 6,
                 runSpacing: 6,

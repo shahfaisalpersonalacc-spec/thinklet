@@ -69,6 +69,10 @@ class Palette {
       'pink': Color(0xFFFFDCEB),
       'teal': Color(0xFFCFF3EC),
       'mint': Color(0xFFDFF5EA),
+      'red': Color(0xFFFFDADB),
+      'indigo': Color(0xFFDCE0FF),
+      'gray': Color(0xFFECEAF2),
+      'brown': Color(0xFFF1E2D3),
     },
   );
 
@@ -102,6 +106,10 @@ class Palette {
       'pink': Color(0xFF44213A),
       'teal': Color(0xFF153B37),
       'mint': Color(0xFF1C3A2E),
+      'red': Color(0xFF4A1D22),
+      'indigo': Color(0xFF262B5E),
+      'gray': Color(0xFF2E2C38),
+      'brown': Color(0xFF3D2C1F),
     },
   );
 }

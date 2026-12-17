@@ -626,9 +626,10 @@ class _NoteEditorState extends State<NoteEditor> {
     ],
   );
 
-  /// Colour picker: seven circles, the chosen one ringed in ink.
-  Widget _colors() => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  /// Colour picker: a circle per colour (wraps onto two rows on phones),
+  /// the chosen one ringed in ink.
+  Widget _colors() => Wrap(
+    alignment: WrapAlignment.center,
     children: [
       for (final e in noteColors.entries)
         Semantics(

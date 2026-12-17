@@ -8,7 +8,10 @@ import { requireAuth } from '../lib/auth.js';
 import { getRepo } from '../lib/db.js';
 import { HttpError, body, bool, id, route, str } from '../lib/http.js';
 
-export const COLORS = ['none', 'lime', 'purple', 'blue', 'orange', 'pink', 'teal'];
+export const COLORS = [
+  'none', 'lime', 'mint', 'teal', 'blue', 'indigo', 'purple',
+  'pink', 'red', 'orange', 'brown', 'gray',
+];
 const VIEWS = ['all', 'pinned', 'archive', 'trash'];
 
 /** Client fields -> validated note fields (undefined = not given). */

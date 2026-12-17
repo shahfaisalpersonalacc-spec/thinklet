@@ -6,7 +6,20 @@ import '../theme.dart';
 /// card). Same names as the backend's COLORS list; shades follow the theme.
 Map<String, Color?> get noteColors => {
   'none': null,
-  for (final name in const ['lime', 'purple', 'blue', 'orange', 'pink', 'teal'])
+  // Picker order: greens, blues, purples, warm, neutral.
+  for (final name in const [
+    'lime',
+    'mint',
+    'teal',
+    'blue',
+    'indigo',
+    'purple',
+    'pink',
+    'red',
+    'orange',
+    'brown',
+    'gray',
+  ])
     name: AppTheme.p.notes[name],
 };
 
