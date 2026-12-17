@@ -70,7 +70,7 @@ class _PressableState extends State<Pressable> {
               foregroundDecoration: _focus
                   ? BoxDecoration(
                       borderRadius: BorderRadius.circular(widget.radius + 2),
-                      border: Border.all(color: TC.accent, width: 2),
+                      border: Border.all(color: TC.berry, width: 2),
                     )
                   : null,
               child: widget.child,
@@ -82,7 +82,7 @@ class _PressableState extends State<Pressable> {
   }
 }
 
-/// Fade + slide up on first appearance.
+/// Fade + slide up on first appearance (the design's "rise").
 class Rise extends StatefulWidget {
   const Rise({super.key, required this.child, this.delay = Duration.zero});
   final Widget child;
@@ -95,7 +95,7 @@ class Rise extends StatefulWidget {
 class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
   late final _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 600),
+    duration: const Duration(milliseconds: 500),
   );
   Timer? _t;
 
@@ -123,7 +123,7 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
         return Opacity(
           opacity: v,
           child: Transform.translate(
-            offset: Offset(0, 18 * (1 - v)),
+            offset: Offset(0, 12 * (1 - v)),
             child: child,
           ),
         );
@@ -183,84 +183,65 @@ class _PopState extends State<Pop> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Thinklet mark: a thought bubble with a check.
+/// Thinklet mark: a purple thought bubble with a check and a peach dot.
+/// Same colours in both themes, as in the design.
 class ThinkletLogo extends StatelessWidget {
-  const ThinkletLogo({super.key, this.size = 38});
+  const ThinkletLogo({super.key, this.size = 30});
   final double size;
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: _LogoPainter());
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: CustomPaint(size: Size.square(size), painter: const _LogoPainter()),
+  );
 }
 
 class _LogoPainter extends CustomPainter {
+  const _LogoPainter();
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 64);
     canvas.drawRRect(
-      RRect.fromLTRBR(0, 0, 64, 64, const Radius.circular(14)),
-      Paint()..color = TC.surface,
-    );
-    canvas.drawRRect(
-      RRect.fromLTRBR(10, 10, 54, 44, const Radius.circular(11)),
-      Paint()..color = TC.accent,
+      RRect.fromLTRBR(6, 6, 58, 46, const Radius.circular(14)),
+      Paint()..color = const Color(0xFF6F5CE6),
     );
     canvas.drawPath(
       Path()
-        ..moveTo(22, 27)
+        ..moveTo(21, 26)
         ..lineTo(29, 34)
-        ..lineTo(42, 19),
+        ..lineTo(44, 17),
       Paint()
-        ..color = TC.bg
+        ..color = const Color(0xFFFFFFFF)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 5.5
+        ..strokeWidth = 6
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawCircle(const Offset(17, 52), 4.5, Paint()..color = TC.accent);
+    canvas.drawCircle(
+      const Offset(15, 55),
+      5.5,
+      Paint()..color = const Color(0xFFFFB59E),
+    );
   }
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// Decorative ring (still).
-class DriftCircle extends StatelessWidget {
-  const DriftCircle({super.key, required this.size, this.dashed = false});
-  final double size;
-  final bool dashed;
+/// Brand: logo + "Thinklet".
+class Brand extends StatelessWidget {
+  const Brand({super.key, this.web = false});
+  final bool web;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: CustomPaint(size: Size.square(size), painter: _RingPainter(dashed)),
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      ThinkletLogo(size: web ? 34 : 30),
+      const SizedBox(width: 9),
+      Text('Thinklet', style: grotesk(size: web ? 22 : 20, spacing: -0.3)),
+    ],
   );
-}
-
-class _RingPainter extends CustomPainter {
-  _RingPainter(this.dashed);
-  final bool dashed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final r = size.width / 2;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = dashed ? TC.dashed : TC.border;
-    final rect = Rect.fromCircle(center: Offset(r, r), radius: r);
-    if (!dashed) {
-      canvas.drawOval(rect, paint);
-      return;
-    }
-    final count = (2 * math.pi * r / 6).floor();
-    final step = 2 * math.pi / count;
-    for (var i = 0; i < count; i += 2) {
-      canvas.drawArc(rect, i * step, step, false, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter old) => old.dashed != dashed;
 }
 
 /// Three still dots used in empty/hint states.
@@ -269,7 +250,7 @@ class BobDots extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colors = [TC.accent, TC.purple, TC.dot];
+    final colors = [TC.berry, TC.butterD, TC.line];
     return ExcludeSemantics(
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -293,8 +274,8 @@ class BobDots extends StatelessWidget {
 
 /// Pulsing status dot.
 class PulseDot extends StatefulWidget {
-  const PulseDot({super.key, this.color = TC.accent});
-  final Color color;
+  const PulseDot({super.key, this.color});
+  final Color? color;
   @override
   State<PulseDot> createState() => _PulseDotState();
 }
@@ -326,7 +307,7 @@ class _PulseDotState extends State<PulseDot>
               width: 10,
               height: 10,
               decoration: BoxDecoration(
-                color: widget.color,
+                color: widget.color ?? TC.berry,
                 shape: BoxShape.circle,
               ),
             ),
@@ -376,11 +357,11 @@ class _ScanLineState extends State<ScanLine>
               opacity: op.clamp(0.0, 1.0),
               child: Container(
                 height: 2,
-                decoration: const BoxDecoration(
-                  color: TC.accent,
+                decoration: BoxDecoration(
+                  color: TC.berry,
                   boxShadow: [
                     BoxShadow(
-                      color: Color(0x73C6F24E),
+                      color: TC.berry.withValues(alpha: 0.4),
                       blurRadius: 18,
                       spreadRadius: 4,
                     ),
@@ -497,28 +478,33 @@ class _TypewriterState extends State<Typewriter> {
   }
 }
 
-/// Small filled pill ("3 fixes", "Urdu").
+/// Small soft pill ("10 fixes", "Hindi"): tinted background, strong text.
 class Pill extends StatelessWidget {
-  const Pill(this.text, {super.key, this.color = TC.accent});
+  const Pill(this.text, {super.key, this.color, this.textColor});
   final String text;
-  final Color color;
+  final Color? color; // background (default mint)
+  final Color? textColor; // default mint's strong shade
 
   @override
   Widget build(BuildContext context) {
     return Pop(
       delay: const Duration(milliseconds: 200),
       child: Container(
-        height: 22,
-        padding: const EdgeInsets.symmetric(horizontal: 9),
+        height: 24,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(11),
+          color: color ?? TC.mint,
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Center(
           widthFactor: 1,
           child: Text(
             text,
-            style: inter(size: 12, weight: FontWeight.w600, color: TC.bg),
+            style: inter(
+              size: 12,
+              weight: FontWeight.w800,
+              color: textColor ?? TC.mintD,
+            ),
           ),
         ),
       ),
@@ -526,26 +512,26 @@ class Pill extends StatelessWidget {
   }
 }
 
-/// Round chip button used for languages and tones.
+/// Round chip button used for languages and tones: card with a line when
+/// idle, filled with [activeColor] (a soft tint) and [activeText] when on.
 class ChoiceChipButton extends StatelessWidget {
   const ChoiceChipButton({
     super.key,
     required this.label,
     required this.selected,
     required this.onTap,
-    required this.activeColor,
-    required this.idleText,
-    required this.idleBorder,
+    this.activeColor,
+    this.activeText,
   });
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final Color activeColor;
-  final Color idleText;
-  final Color idleBorder;
+  final Color? activeColor;
+  final Color? activeText;
 
   @override
   Widget build(BuildContext context) {
+    final on = activeColor ?? TC.ink;
     return Semantics(
       selected: selected,
       child: Pressable(
@@ -555,21 +541,21 @@ class ChoiceChipButton extends StatelessWidget {
         lift: false,
         pressScale: 0.93,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 220),
           height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: selected ? activeColor : Colors.transparent,
+            color: selected ? on : TC.card,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: selected ? activeColor : idleBorder),
+            border: Border.all(color: selected ? on : TC.line, width: 1.5),
           ),
           child: Center(
             widthFactor: 1,
             child: Text(
               label,
               style: inter(
-                weight: FontWeight.w600,
-                color: selected ? TC.bg : idleText,
+                weight: FontWeight.w500,
+                color: selected ? (activeText ?? TC.bg) : TC.ink,
               ),
             ),
           ),
@@ -579,57 +565,86 @@ class ChoiceChipButton extends StatelessWidget {
   }
 }
 
-/// Outline button that flips to filled "Copied" for 1.6 s.
-class CopyButton extends StatelessWidget {
-  const CopyButton({
+/// Which look a [PillButton] has.
+enum PillStyle {
+  primary, // berry, white text
+  ink, // dark ink, light text
+  tint, // soft berry tint, berry text
+  outline, // card with a line
+  plain, // card, no line
+}
+
+/// The design's rounded button: icon + label, fully round ends.
+class PillButton extends StatelessWidget {
+  const PillButton({
     super.key,
     required this.label,
-    required this.copied,
     required this.onTap,
-    required this.color,
-    required this.tint,
-    required this.idleText,
-    this.height = 46,
+    this.icon,
+    this.style = PillStyle.primary,
+    this.height = 54,
     this.enabled = true,
+    this.semanticsLabel,
+    this.busy = false,
   });
   final String label;
-  final bool copied;
-  final VoidCallback onTap;
-  final Color color;
-  final Color tint;
-  final Color idleText;
+  final VoidCallback? onTap;
+  final IconData? icon;
+  final PillStyle style;
   final double height;
   final bool enabled;
+  final String? semanticsLabel;
+
+  /// Working on it: a small spinner instead of the icon.
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
-    final fg = copied ? TC.bg : idleText;
+    final (bg, fg, line) = switch (style) {
+      PillStyle.primary => (TC.berry, TC.onBerry, null),
+      PillStyle.ink => (TC.ink, TC.bg, null),
+      PillStyle.tint => (TC.berryT, TC.berryD, null),
+      PillStyle.outline => (TC.card, TC.ink, TC.line),
+      PillStyle.plain => (TC.card, TC.ink, null),
+    };
     return Opacity(
       opacity: enabled ? 1 : .45,
       child: Pressable(
         onTap: enabled ? onTap : null,
-        radius: 14,
+        label: semanticsLabel ?? label,
+        radius: height / 2,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           height: height,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: copied ? color : tint,
-            borderRadius: BorderRadius.circular(height > 48 ? 16 : 14),
-            border: Border.all(color: color),
+            color: bg,
+            borderRadius: BorderRadius.circular(height / 2),
+            border: line == null ? null : Border.all(color: line, width: 1.5),
           ),
+          // Shrinks to its label when free (the floating New note button);
+          // fills the width when its parent sets one.
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              copied
-                  ? Pop(child: Icon(Icons.check_rounded, size: 18, color: fg))
-                  : Icon(Icons.copy_rounded, size: 17, color: fg),
-              const SizedBox(width: 8),
-              Text(
-                copied ? 'Copied' : label,
-                style: inter(
-                  size: height > 48 ? 15 : 14,
-                  weight: FontWeight.w600,
-                  color: fg,
+              if (busy) ...[
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2.5, color: fg),
+                ),
+                const SizedBox(width: 8),
+              ] else if (icon != null) ...[
+                Icon(icon, size: 17, color: fg),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: inter(size: 15, weight: FontWeight.w800, color: fg),
                 ),
               ),
             ],
@@ -640,31 +655,88 @@ class CopyButton extends StatelessWidget {
   }
 }
 
-/// Plain outline button ("Apply to text").
-class GhostButton extends StatelessWidget {
-  const GhostButton({super.key, required this.label, required this.onTap});
+/// Copy button that flips to a filled "Copied" for 1.6 s. Defaults to the
+/// design's soft berry Copy; [plain] is the quieter card version.
+class CopyButton extends StatelessWidget {
+  const CopyButton({
+    super.key,
+    required this.label,
+    required this.copied,
+    required this.onTap,
+    this.height = 48,
+    this.enabled = true,
+    this.plain = false,
+  });
   final String label;
+  final bool copied;
   final VoidCallback onTap;
+  final double height;
+  final bool enabled;
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
-    return Pressable(
-      onTap: onTap,
-      radius: 14,
-      child: Container(
-        height: 46,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: TC.borderStrong),
+    final bg = copied ? TC.berry : (plain ? TC.card : TC.berryT);
+    final fg = copied ? TC.onBerry : (plain ? TC.ink : TC.berryD);
+    return Opacity(
+      opacity: enabled ? 1 : .45,
+      child: Pressable(
+        onTap: enabled ? onTap : null,
+        label: copied ? 'Copied' : label,
+        radius: height / 2,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          height: height,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(height / 2),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              copied
+                  ? Pop(child: Icon(Icons.check_rounded, size: 18, color: fg))
+                  : Icon(Icons.copy_rounded, size: 17, color: fg),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  copied ? 'Copied' : label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: inter(size: 15, weight: FontWeight.w800, color: fg),
+                ),
+              ),
+            ],
+          ),
         ),
-        child: Text(label, style: inter(weight: FontWeight.w600)),
       ),
     );
   }
 }
 
-/// 44 px round icon button.
+/// Outline button ("Apply to text", "Retry").
+class GhostButton extends StatelessWidget {
+  const GhostButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.height = 48,
+  });
+  final String label;
+  final VoidCallback onTap;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => PillButton(
+    label: label,
+    onTap: onTap,
+    style: PillStyle.outline,
+    height: height,
+  );
+}
+
+/// 44 px round icon button: card with a line (the design's header buttons).
 class RoundIconButton extends StatelessWidget {
   const RoundIconButton({
     super.key,
@@ -672,15 +744,19 @@ class RoundIconButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.filled = true,
-    this.color = TC.text,
+    this.color,
     this.border = true,
+    this.badge,
   });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool filled;
-  final Color color;
+  final Color? color;
   final bool border;
+
+  /// Small count in the corner (e.g. history entries).
+  final int? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -688,43 +764,96 @@ class RoundIconButton extends StatelessWidget {
       onTap: onTap,
       label: label,
       radius: 22,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: filled ? TC.surface : Colors.transparent,
-          border: border ? Border.all(color: TC.borderStrong) : null,
-        ),
-        child: Icon(icon, size: 19, color: color),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: filled ? TC.card : Colors.transparent,
+              border: border ? Border.all(color: TC.line, width: 1.5) : null,
+            ),
+            child: Icon(icon, size: 18, color: color ?? TC.ink),
+          ),
+          if (badge != null && badge! > 0)
+            Positioned(top: -5, right: -5, child: CountBadge(badge!)),
+        ],
       ),
     );
   }
 }
 
-/// Surface card used by result/tone panels.
+/// Little berry count bubble ("3").
+class CountBadge extends StatelessWidget {
+  const CountBadge(this.count, {super.key});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Container(
+      constraints: const BoxConstraints(minWidth: 20),
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(
+        color: TC.berry,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        style: inter(size: 11, weight: FontWeight.w800, color: TC.onBerry),
+      ),
+    ),
+  );
+}
+
+/// Light / dark switch: moon in light mode, sun in dark mode.
+class ThemeToggle extends StatelessWidget {
+  const ThemeToggle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = AppTheme.dark.value;
+    return Tooltip(
+      message: dark ? 'Switch to light mode' : 'Switch to dark mode',
+      child: RoundIconButton(
+        icon: dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+        label: dark ? 'Switch to light mode' : 'Switch to dark mode',
+        onTap: AppTheme.toggle,
+      ),
+    );
+  }
+}
+
+/// Surface card used by result/tone panels: card, 1.5 px line, 22 radius.
 class PanelCard extends StatelessWidget {
   const PanelCard({
     super.key,
     required this.child,
-    this.padding = 16,
-    this.radius = 20,
-    this.borderColor = TC.border,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = 22,
+    this.color,
+    this.borderColor,
   });
   final Widget child;
-  final double padding;
+  final EdgeInsets padding;
   final double radius;
-  final Color borderColor;
+  final Color? color;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.all(padding),
+      padding: padding,
       decoration: BoxDecoration(
-        color: TC.surface,
+        color: color ?? TC.card,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor),
+        border: borderColor == Colors.transparent
+            ? null
+            : Border.all(color: borderColor ?? TC.line, width: 1.5),
       ),
       child: child,
     );

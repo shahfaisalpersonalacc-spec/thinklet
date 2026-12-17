@@ -8,6 +8,8 @@ import 'package:thinklet/home_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thinklet/diff.dart';
 import 'package:thinklet/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:thinklet/theme.dart';
 import 'package:thinklet/widgets/common.dart';
 
 void main() {
@@ -82,6 +84,31 @@ void main() {
     // The box's footer ("Clear") doesn't touch the pinned button bar.
     final clear = tester.getRect(find.text('Clear'));
     expect(button.top - clear.bottom, greaterThanOrEqualTo(24));
+  });
+
+  testWidgets('light by default; the moon switches to dark and is remembered', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() => AppTheme.dark.value = false);
+    await tester.pumpWidget(const ThinkletApp());
+    await tester.pump(const Duration(seconds: 1));
+    Color page() =>
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor!;
+    expect(page(), Palette.light.bg);
+
+    await tester.tap(find.byTooltip('Switch to dark mode'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(AppTheme.dark.value, isTrue);
+    expect(page(), Palette.dark.bg);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('thinklet.theme'), 'dark');
+
+    // The sun switches back.
+    await tester.tap(find.byTooltip('Switch to light mode'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(page(), Palette.light.bg);
+    expect(prefs.getString('thinklet.theme'), 'light');
   });
 
   testWidgets('wide window: the action button fits without scrolling', (
@@ -200,8 +227,10 @@ void main() {
     // translation.
     await tester.tap(find.text('Translate').first);
     await settle();
+    // The first "English" is the target-language chip (the other is the
+    // "English ▾" speak-in chip on the text box).
     expect(
-      tester.getSemantics(find.text('English')),
+      tester.getSemantics(find.text('English').first),
       isSemantics(isSelected: true),
     );
     await tester.tap(find.text('Urdu'));
@@ -394,7 +423,7 @@ void main() {
 
     await tester.tap(find.text('Translate').first);
     await settle();
-    await tester.tap(find.text('English'));
+    await tester.tap(find.text('English').first); // target-language chip
     await settle();
     await tester.enterText(find.byType(TextField), 'happy');
     await settle();
@@ -481,8 +510,9 @@ void main() {
     expect(find.text('BETTER WAY TO SAY IT'), findsOneWidget);
     expect(find.text("This isn't the right way to do it."), findsOneWidget);
 
-    // "Use this" puts the better version in the text box (and shows it).
-    await tester.tap(find.text('Use this'));
+    // "Use this version" puts it in the text box (and shows it).
+    // (.first: the hidden tone sheet has a "Use this version" too.)
+    await tester.tap(find.text('Use this version').first);
     await settle();
     expect(find.byType(TextField), findsOneWidget);
     expect(

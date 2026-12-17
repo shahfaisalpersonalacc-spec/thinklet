@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -8,6 +9,74 @@ import '../widgets/common.dart';
 import 'note.dart';
 import 'note_editor.dart';
 
+/// Asks for a folder name: a new folder, or renaming [current]. Owns its
+/// text controller so it lives as long as the dialog (incl. closing).
+class _FolderNameDialog extends StatefulWidget {
+  const _FolderNameDialog({this.current});
+
+  final String? current;
+
+  @override
+  State<_FolderNameDialog> createState() => _FolderNameDialogState();
+}
+
+class _FolderNameDialogState extends State<_FolderNameDialog> {
+  late final _input = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _done() => Navigator.pop(context, _input.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    final rename = widget.current != null;
+    return AlertDialog(
+      backgroundColor: TC.surface,
+      title: Text(
+        rename ? 'Rename folder' : 'New folder',
+        style: grotesk(size: 20),
+      ),
+      content: TextField(
+        controller: _input,
+        autofocus: true,
+        maxLength: 40,
+        style: inter(size: 15),
+        cursorColor: TC.accent,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _done(),
+        decoration: InputDecoration(
+          hintText: 'e.g. Work, Recipes, Ideas',
+          hintStyle: inter(size: 15, color: TC.placeholder),
+          counterText: '',
+          enabledBorder: UnderlineInputBorder(
+            borderSide: BorderSide(color: TC.borderStrong),
+          ),
+          focusedBorder: UnderlineInputBorder(
+            borderSide: BorderSide(color: TC.accent),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel', style: inter(color: TC.textSoft)),
+        ),
+        TextButton(
+          onPressed: _done,
+          child: Text(
+            rename ? 'Save' : 'Create',
+            style: inter(weight: FontWeight.w600, color: TC.accent),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// The Notes tab: search, filters (All, Pinned, tags, Archive, Trash), sort,
 /// note cards, and the editor (side panel when [wide], full screen if not).
 class NotesPage extends StatefulWidget {
@@ -16,11 +85,15 @@ class NotesPage extends StatefulWidget {
     required this.api,
     required this.wide,
     required this.onAuthExpired,
+    this.onEditingChanged,
   });
 
   final ApiClient api;
   final bool wide;
   final VoidCallback onAuthExpired;
+
+  /// Phone: a note opened or closed (the editor then fills the screen).
+  final ValueChanged<bool>? onEditingChanged;
 
   @override
   State<NotesPage> createState() => NotesPageState();
@@ -32,6 +105,8 @@ class NotesPageState extends State<NotesPage> {
 
   String _view = 'all'; // all | pinned | archive | trash
   String? _tag;
+  String? _folder; // id of the folder being shown, null = not filtering
+  List<Folder> _folders = const [];
   String _sort = 'edited'; // edited | created
   List<Note> _notes = const [];
   final _knownTags = <String>{};
@@ -45,7 +120,30 @@ class NotesPageState extends State<NotesPage> {
   void initState() {
     super.initState();
     _load();
+    _loadFolders();
   }
+
+  Future<void> _loadFolders() async {
+    try {
+      final folders = await widget.api.folders();
+      if (!mounted) return;
+      setState(() {
+        _folders = folders;
+        // Shown folder deleted somewhere else: back to all notes.
+        if (_folder != null && !folders.any((f) => f.id == _folder)) {
+          _folder = null;
+          _load();
+        }
+      });
+    } on AuthExpired {
+      widget.onAuthExpired();
+    } on ApiException {
+      // Folders are extra: the notes still work without the list.
+    }
+  }
+
+  Folder? _folderById(String? id) =>
+      id == null ? null : _folders.where((f) => f.id == id).firstOrNull;
 
   @override
   void dispose() {
@@ -62,7 +160,7 @@ class NotesPageState extends State<NotesPage> {
   /// Reload button: fetch the latest notes, and if the open note was changed
   /// somewhere else (another device or tab), show that version.
   Future<void> _reload() async {
-    await _load();
+    await Future.wait([_load(), _loadFolders()]);
     final open = _open;
     if (!mounted || open == null || _error != null) return;
     final fresh = _notes.where((n) => n.id == open.id).firstOrNull;
@@ -99,6 +197,7 @@ class NotesPageState extends State<NotesPage> {
       final notes = await widget.api.notes(
         view: _view,
         tag: _tag,
+        folder: _folder,
         search: _search.text,
         sort: _sort,
       );
@@ -121,14 +220,81 @@ class NotesPageState extends State<NotesPage> {
     }
   }
 
-  void _setFilter(String view, [String? tag]) {
-    if (view == _view && tag == _tag) return;
+  void _setFilter(String view, {String? tag, String? folder}) {
+    if (view == _view && tag == _tag && folder == _folder) return;
     setState(() {
       _view = view;
       _tag = tag;
+      _folder = folder;
       _open = null;
     });
     _load();
+  }
+
+  // ------------------------------------------------------------ folders
+
+  /// Asks for a folder name (new folder, or rename when [current] is set).
+  Future<String?> _askFolderName({String? current}) => showDialog<String>(
+    context: context,
+    builder: (_) => _FolderNameDialog(current: current),
+  );
+
+  /// New folder from the chip row (opens it) or the editor's menu.
+  Future<Folder?> _newFolder({bool open = true}) async {
+    final name = await _askFolderName();
+    if (name == null || name.isEmpty || !mounted) return null;
+    final f = await _guard(() => widget.api.createFolder(name));
+    if (f == null || !mounted) return null;
+    await _loadFolders();
+    if (open) _setFilter('all', folder: f.id);
+    return f;
+  }
+
+  Future<void> _renameFolder(Folder f) async {
+    final name = await _askFolderName(current: f.name);
+    if (name == null || name.isEmpty || name == f.name || !mounted) return;
+    if (await _guard(() => widget.api.renameFolder(f.id, name)) != null) {
+      _loadFolders();
+    }
+  }
+
+  Future<void> _deleteFolder(Folder f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: TC.surface,
+        title: Text('Delete "${f.name}"?', style: grotesk(size: 20)),
+        content: Text(
+          f.count == 0
+              ? 'The folder is empty.'
+              : 'Its ${f.count == 1 ? 'note stays' : '${f.count} notes stay'}'
+                    ' in All notes, just not in a folder.',
+          style: inter(size: 14, height: 1.5, color: TC.textSoft),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text('Cancel', style: inter(color: TC.textSoft)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(
+              'Delete folder',
+              style: inter(weight: FontWeight.w600, color: TC.dangerSoft),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (await _guard(() => widget.api.deleteFolder(f.id).then((_) => true)) ==
+        null) {
+      return;
+    }
+    _toast('Folder "${f.name}" deleted');
+    if (_folder == f.id) _setFilter('all');
+    await _loadFolders();
+    _load(); // cards lose their folder label
   }
 
   void _onSearch(String _) {
@@ -155,9 +321,12 @@ class NotesPageState extends State<NotesPage> {
     final n = await _guard(
       () => widget.api.createNote({
         if (_tag != null) 'tags': [_tag],
+        // Made while a folder is open: it goes in that folder.
+        'folder_id': ?_folder,
       }),
     );
     if (n == null || !mounted) return;
+    if (n.folderId != null) _loadFolders(); // count went up
     setState(() {
       if (_view == 'trash' || _view == 'archive') _view = 'all';
       _notes = [n, ..._notes];
@@ -168,12 +337,20 @@ class NotesPageState extends State<NotesPage> {
   /// The editor saved a change: keep the card in step.
   void _onSaved(Note n) {
     if (!mounted) return;
+    final before = _notes.where((x) => x.id == n.id).firstOrNull ?? _open;
+    final moved = before != null && before.folderId != n.folderId;
     setState(() {
       _knownTags.addAll(n.tags);
       final i = _notes.indexWhere((x) => x.id == n.id);
-      if (i >= 0) _notes = [..._notes]..[i] = n;
+      if (i >= 0) {
+        // Moved out of the folder on screen: its card leaves the list.
+        _notes = _folder != null && n.folderId != _folder
+            ? ([..._notes]..removeAt(i))
+            : ([..._notes]..[i] = n);
+      }
       if (_open?.id == n.id) _open = n;
     });
+    if (moved) _loadFolders(); // counts changed
   }
 
   Future<void> _closeEditor(Note n) async {
@@ -185,6 +362,7 @@ class NotesPageState extends State<NotesPage> {
         await widget.api.trashNote(n.id);
         await widget.api.deleteNoteForever(n.id);
       });
+      if (n.folderId != null) _loadFolders();
       return;
     }
     _load(); // order may have changed (last edited first)
@@ -196,6 +374,7 @@ class NotesPageState extends State<NotesPage> {
       if (_open?.id == n.id) _open = null;
     });
     if (await _guard(() => widget.api.trashNote(n.id)) == null) return _load();
+    if (n.folderId != null) _loadFolders();
     _toast(
       'Note moved to trash',
       action: SnackBarAction(
@@ -204,6 +383,7 @@ class NotesPageState extends State<NotesPage> {
         onPressed: () async {
           await _guard(() => widget.api.restoreNote(n.id));
           _load();
+          if (n.folderId != null) _loadFolders();
         },
       ),
     );
@@ -213,6 +393,7 @@ class NotesPageState extends State<NotesPage> {
     setState(() => _notes = _notes.where((x) => x.id != n.id).toList());
     if (await _guard(() => widget.api.restoreNote(n.id)) != null) {
       _toast('Note restored');
+      if (n.folderId != null) _loadFolders();
     }
   }
 
@@ -254,12 +435,23 @@ class NotesPageState extends State<NotesPage> {
     setState(() => _open = null);
     _toast(updated.archived ? 'Note archived' : 'Note moved back to notes');
     _load();
+    if (n.folderId != null) _loadFolders();
   }
 
   // ---------------------------------------------------------------- build
 
+  bool? _reportedEditing;
+
   @override
   Widget build(BuildContext context) {
+    // Tell the phone layout when the editor takes over the screen.
+    final editing = _open != null;
+    if (_reportedEditing != editing) {
+      _reportedEditing = editing;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onEditingChanged?.call(editing);
+      });
+    }
     final editor = _open == null
         ? null
         : NoteEditor(
@@ -274,6 +466,8 @@ class NotesPageState extends State<NotesPage> {
             onAuthExpired: widget.onAuthExpired,
             onToast: _toast,
             onReload: _reload,
+            folders: _folders,
+            onNewFolder: () => _newFolder(open: false),
           );
 
     if (widget.wide) {
@@ -281,7 +475,7 @@ class NotesPageState extends State<NotesPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(width: 380, child: _list()),
-          const SizedBox(width: 20),
+          const SizedBox(width: 24),
           Expanded(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
@@ -309,95 +503,125 @@ class NotesPageState extends State<NotesPage> {
     );
   }
 
-  Widget _emptyEditor() => Container(
+  Widget _emptyEditor() => CustomPaint(
     key: const ValueKey('empty'),
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: TC.border),
-    ),
-    alignment: Alignment.center,
-    child: Text(
-      'Pick a note, or create a new one.',
-      style: inter(size: 15, color: TC.muted),
+    painter: _DashedBox(TC.veil2),
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: TC.berryT),
+            child: Icon(Icons.description_outlined, size: 28, color: TC.berryD),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Pick a note, or create a new one.',
+            style: inter(size: 15, color: TC.muted),
+          ),
+        ],
+      ),
     ),
   );
 
+  Widget _newNoteButton() => PillButton(
+    label: 'New note',
+    icon: Icons.add_rounded,
+    style: PillStyle.ink,
+    height: widget.wide ? 50 : 52,
+    onTap: _newNote,
+  );
+
   Widget _list() {
-    return Column(
+    final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
             Expanded(child: _searchBox()),
             const SizedBox(width: 8),
+            _roundButton(
+              'New folder',
+              Icons.create_new_folder_outlined,
+              _newFolder,
+            ),
+            const SizedBox(width: 8),
             _reloadButton(),
             const SizedBox(width: 8),
             _sortMenu(),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
         _filters(),
-        const SizedBox(height: 12),
-        if (_view != 'trash')
-          Pressable(
-            onTap: _newNote,
-            label: 'New note',
-            radius: 16,
-            child: Container(
-              height: 46,
-              decoration: BoxDecoration(
-                color: TC.accent,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.add_rounded, size: 20, color: TC.bg),
-                  const SizedBox(width: 6),
-                  Text(
-                    'New note',
-                    style: inter(
-                      size: 15,
-                      weight: FontWeight.w600,
-                      color: TC.bg,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
+        const SizedBox(height: 14),
+        if (_folderById(_folder) case final f?) ...[
+          _folderHeader(f),
+          const SizedBox(height: 12),
+        ],
+        // Wide: a full-width New note button; phones get a floating one.
+        if (_view != 'trash' && widget.wide) ...[
+          _newNoteButton(),
+          const SizedBox(height: 14),
+        ],
+        if (_view == 'trash') ...[
           Text(
             'Notes in the trash are deleted for good after 30 days.',
             style: inter(size: 13, color: TC.muted),
           ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
         Expanded(child: _results()),
+      ],
+    );
+    if (widget.wide || _view == 'trash') return list;
+    return Stack(
+      children: [
+        Positioned.fill(child: list),
+        Positioned(
+          right: 0,
+          bottom: 12,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: [
+                BoxShadow(
+                  color: TC.ink.withValues(alpha: 0.35),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                  spreadRadius: -8,
+                ),
+              ],
+            ),
+            child: _newNoteButton(),
+          ),
+        ),
       ],
     );
   }
 
   Widget _searchBox() => Container(
-    height: 44,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
+    height: 48,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
     decoration: BoxDecoration(
-      color: TC.surface,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: TC.border),
+      color: TC.card,
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: TC.line, width: 1.5),
     ),
     child: Row(
       children: [
-        const Icon(Icons.search_rounded, size: 18, color: TC.muted),
-        const SizedBox(width: 8),
+        Icon(Icons.search_rounded, size: 18, color: TC.muted),
+        const SizedBox(width: 10),
         Expanded(
           child: TextField(
             controller: _search,
             onChanged: _onSearch,
             style: inter(size: 15),
-            cursorColor: TC.accent,
+            cursorColor: TC.berry,
             decoration: InputDecoration.collapsed(
               hintText: 'Search notes',
-              hintStyle: inter(size: 15, color: TC.placeholder),
+              hintStyle: inter(size: 15, color: TC.muted),
             ),
           ),
         ),
@@ -407,11 +631,18 @@ class NotesPageState extends State<NotesPage> {
               _search.clear();
               _load();
             },
-            child: const Icon(Icons.close_rounded, size: 18, color: TC.muted),
+            child: Icon(Icons.close_rounded, size: 18, color: TC.muted),
           ),
       ],
     ),
   );
+
+  /// 44 px round button beside the search box (New folder).
+  Widget _roundButton(String label, IconData icon, VoidCallback onTap) =>
+      Tooltip(
+        message: label,
+        child: RoundIconButton(icon: icon, label: label, onTap: onTap),
+      );
 
   /// Fetch notes again (e.g. changed on another device). Spins while loading.
   Widget _reloadButton() => Tooltip(
@@ -419,26 +650,26 @@ class NotesPageState extends State<NotesPage> {
     child: Pressable(
       onTap: _loading ? () {} : _reload,
       label: 'Reload notes',
-      radius: 14,
+      radius: 22,
       child: Container(
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: TC.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: TC.border),
+          shape: BoxShape.circle,
+          color: TC.card,
+          border: Border.all(color: TC.line, width: 1.5),
         ),
         alignment: Alignment.center,
         child: _loading
-            ? const SizedBox(
+            ? SizedBox(
                 width: 18,
                 height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: TC.accent,
+                  color: TC.berry,
                 ),
               )
-            : const Icon(Icons.refresh_rounded, size: 20, color: TC.textSoft),
+            : Icon(Icons.refresh_rounded, size: 18, color: TC.ink),
       ),
     ),
   );
@@ -454,25 +685,24 @@ class NotesPageState extends State<NotesPage> {
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: on ? TC.accentTint : Colors.transparent,
+            color: on ? TC.berryT : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: on ? TC.accent : TC.muted),
+              Icon(icon, size: 18, color: on ? TC.berryD : TC.muted),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   label,
                   style: inter(
                     size: 14,
-                    weight: on ? FontWeight.w600 : FontWeight.w500,
-                    color: on ? TC.accent : TC.text,
+                    weight: on ? FontWeight.w800 : FontWeight.w500,
+                    color: on ? TC.berryD : TC.ink,
                   ),
                 ),
               ),
-              if (on)
-                const Icon(Icons.check_rounded, size: 18, color: TC.accent),
+              if (on) Icon(Icons.check_rounded, size: 18, color: TC.berryD),
             ],
           ),
         ),
@@ -482,16 +712,16 @@ class NotesPageState extends State<NotesPage> {
     return PopupMenuButton<String>(
       tooltip: 'Sort notes',
       initialValue: _sort,
-      color: TC.surface,
+      color: TC.card,
       elevation: 12,
-      shadowColor: Colors.black,
+      shadowColor: Colors.black26,
       position: PopupMenuPosition.under,
       offset: const Offset(0, 8),
       constraints: const BoxConstraints(minWidth: 200, maxWidth: 220),
       menuPadding: const EdgeInsets.symmetric(vertical: 6),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: TC.borderStrong),
+        side: BorderSide(color: TC.line, width: 1.5),
       ),
       onSelected: (s) {
         if (s == _sort) return;
@@ -512,15 +742,11 @@ class NotesPageState extends State<NotesPage> {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: TC.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: TC.border),
+          shape: BoxShape.circle,
+          color: TC.card,
+          border: Border.all(color: TC.line, width: 1.5),
         ),
-        child: const Icon(
-          Icons.swap_vert_rounded,
-          size: 20,
-          color: TC.textSoft,
-        ),
+        child: Icon(Icons.swap_vert_rounded, size: 18, color: TC.ink),
       ),
     );
   }
@@ -529,71 +755,149 @@ class NotesPageState extends State<NotesPage> {
     Widget chip(String label, bool on, VoidCallback tap, {IconData? icon}) =>
         Padding(
           padding: const EdgeInsets.only(right: 8),
-          child: Pressable(
-            onTap: tap,
-            label: label,
-            radius: 17,
-            lift: false,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: on ? TC.accent : Colors.transparent,
-                borderRadius: BorderRadius.circular(17),
-                border: Border.all(color: on ? TC.accent : TC.borderStrong),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 15, color: on ? TC.bg : TC.textSoft),
-                    const SizedBox(width: 5),
-                  ],
-                  Text(
-                    label,
-                    style: inter(
-                      size: 13,
-                      weight: FontWeight.w600,
-                      color: on ? TC.bg : TC.textSoft,
+          child: Semantics(
+            selected: on,
+            child: Pressable(
+              onTap: tap,
+              label: label,
+              radius: 22,
+              lift: false,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: on ? TC.ink : TC.card,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: on ? TC.ink : TC.line, width: 1.5),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (icon != null) ...[
+                      Icon(icon, size: 16, color: on ? TC.bg : TC.ink),
+                      const SizedBox(width: 6),
+                    ],
+                    Text(
+                      label,
+                      style: inter(
+                        size: 14,
+                        weight: FontWeight.w500,
+                        color: on ? TC.bg : TC.ink,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         );
     final tags = _knownTags.toList()..sort();
+    final chips = [
+      chip(
+        'All',
+        _view == 'all' && _tag == null && _folder == null,
+        () => _setFilter('all'),
+      ),
+      chip(
+        'Pinned',
+        _view == 'pinned',
+        () => _setFilter('pinned'),
+        icon: Icons.push_pin_outlined,
+      ),
+      for (final f in _folders)
+        chip(
+          f.count == 0 ? f.name : '${f.name}  ${f.count}',
+          _folder == f.id,
+          () => _setFilter('all', folder: f.id),
+          icon: _folder == f.id
+              ? Icons.folder_open_rounded
+              : Icons.folder_outlined,
+        ),
+      for (final t in tags)
+        chip('#$t', _tag == t, () => _setFilter('all', tag: t)),
+      chip(
+        'Archive',
+        _view == 'archive',
+        () => _setFilter('archive'),
+        icon: Icons.archive_outlined,
+      ),
+      chip(
+        'Trash',
+        _view == 'trash',
+        () => _setFilter('trash'),
+        icon: Icons.delete_outline_rounded,
+      ),
+    ];
+    // Wide: chips wrap onto lines. Phone: one row that scrolls sideways.
+    if (widget.wide) {
+      return Wrap(
+        key: const ValueKey('note-filters'),
+        runSpacing: 8,
+        children: chips,
+      );
+    }
     return SizedBox(
-      height: 34,
+      height: 44,
       child: ListView(
+        key: const ValueKey('note-filters'),
         scrollDirection: Axis.horizontal,
-        children: [
-          chip('All', _view == 'all' && _tag == null, () => _setFilter('all')),
-          chip(
-            'Pinned',
-            _view == 'pinned',
-            () => _setFilter('pinned'),
-            icon: Icons.push_pin_outlined,
-          ),
-          for (final t in tags)
-            chip('#$t', _tag == t, () => _setFilter('all', t)),
-          chip(
-            'Archive',
-            _view == 'archive',
-            () => _setFilter('archive'),
-            icon: Icons.archive_outlined,
-          ),
-          chip(
-            'Trash',
-            _view == 'trash',
-            () => _setFilter('trash'),
-            icon: Icons.delete_outline_rounded,
-          ),
-        ],
+        children: chips,
       ),
     );
   }
+
+  /// The open folder: its name, how many notes, rename and delete.
+  Widget _folderHeader(Folder f) => Container(
+    height: 52,
+    padding: const EdgeInsets.only(left: 16, right: 4),
+    decoration: BoxDecoration(
+      color: TC.berryT,
+      borderRadius: BorderRadius.circular(26),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.folder_open_rounded, size: 19, color: TC.berryD),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: f.name,
+                  style: inter(
+                    size: 15,
+                    weight: FontWeight.w800,
+                    color: TC.berryD,
+                  ),
+                ),
+                TextSpan(
+                  text: '  ·  ${f.count} ${f.count == 1 ? 'note' : 'notes'}',
+                  style: inter(size: 13, color: TC.muted),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Rename folder',
+          onPressed: () => _renameFolder(f),
+          icon: Icon(
+            Icons.drive_file_rename_outline,
+            size: 19,
+            color: TC.berryD,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Delete folder',
+          onPressed: () => _deleteFolder(f),
+          icon: Icon(Icons.folder_delete_outlined, size: 19, color: TC.roseD),
+        ),
+      ],
+    ),
+  );
 
   Widget _results() {
     if (_loading && _notes.isEmpty) {
@@ -607,10 +911,13 @@ class NotesPageState extends State<NotesPage> {
             Text(
               _error!,
               textAlign: TextAlign.center,
-              style: inter(size: 14, height: 1.5, color: TC.dangerSoft),
+              style: inter(size: 14, height: 1.5, color: TC.roseD),
             ),
             const SizedBox(height: 12),
-            GhostButton(label: 'Retry', onTap: _load),
+            SizedBox(
+              width: 140,
+              child: GhostButton(label: 'Retry', onTap: _load),
+            ),
           ],
         ),
       );
@@ -621,7 +928,9 @@ class NotesPageState extends State<NotesPage> {
         'archive' => 'No archived notes.',
         'pinned' => 'No pinned notes yet.',
         _ =>
-          _search.text.isNotEmpty || _tag != null
+          _folder != null && _search.text.isEmpty
+              ? 'This folder is empty. Tap New note to add one here.'
+              : _search.text.isNotEmpty || _tag != null
               ? 'No notes match.'
               : 'No notes yet. Create one, or save a correction or '
                     'translation from Write.',
@@ -638,25 +947,38 @@ class NotesPageState extends State<NotesPage> {
       );
     }
     return RefreshIndicator(
-      color: TC.accent,
+      color: TC.berry,
       onRefresh: _load,
       child: ListView.separated(
-        padding: const EdgeInsets.only(bottom: 16),
+        // Room under the last card for the floating New note button.
+        padding: EdgeInsets.only(bottom: widget.wide ? 16 : 84),
         itemCount: _notes.length,
         separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (_, i) => _card(_notes[i]),
+        itemBuilder: (_, i) => Rise(
+          delay: Duration(milliseconds: 40 * math.min(i, 6)),
+          child: _card(_notes[i]),
+        ),
       ),
     );
   }
 
+  /// "From a correction · 2h ago" / "Edited yesterday".
+  String _meta(Note n) {
+    if (n.trashed) return 'Deleted ${ago(n.deletedAt!)}';
+    final from = switch (n.source) {
+      'correct' => 'From a correction · ',
+      'translate' => 'From a translation · ',
+      _ => '',
+    };
+    return from.isEmpty
+        ? 'Edited ${ago(n.updatedAt)}'
+        : from + ago(n.updatedAt);
+  }
+
   Widget _card(Note n) {
-    final strip = n.colorValue;
-    final preview = n.checklist
-        ? ChecklistItem.parse(
-            n.body,
-          ).map((i) => '${i.done ? '☑' : '☐'} ${i.text}').join('\n')
-        : n.body;
+    final bg = n.colorValue;
     final selected = _open?.id == n.id;
+    final items = n.checklist ? ChecklistItem.parse(n.body) : const [];
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -668,66 +990,124 @@ class NotesPageState extends State<NotesPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: inter(
-                  size: 15,
-                  weight: FontWeight.w600,
-                  color: n.title.isEmpty ? TC.muted : TC.text,
+                  size: 16,
+                  weight: FontWeight.w800,
+                  color: n.title.isEmpty ? TC.muted : TC.ink,
                 ),
               ),
             ),
-            if (n.pinned)
-              const Icon(Icons.push_pin_rounded, size: 15, color: TC.accent),
+            if (n.pinned) Icon(Icons.push_pin_rounded, size: 16, color: TC.ink),
           ],
         ),
-        if (preview.trim().isNotEmpty) ...[
-          const SizedBox(height: 6),
+        if (n.checklist && items.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          for (final i in items.take(3))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: i.done ? TC.ink : Colors.transparent,
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: TC.ink, width: 1.5),
+                    ),
+                    child: i.done
+                        ? Icon(Icons.check_rounded, size: 12, color: TC.bg)
+                        : null,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      i.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      // Plain text too, so finders and screen readers get
+                      // "☑ milk" / "☐ milk".
+                      semanticsLabel: '${i.done ? '☑' : '☐'} ${i.text}',
+                      style: inter(size: 14, color: i.done ? TC.muted : TC.ink)
+                          .copyWith(
+                            decoration: i.done
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ] else if (n.body.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
           Text(
-            preview,
-            maxLines: 3,
+            n.body,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: inter(size: 14, height: 1.45, color: TC.textSoft),
+            style: inter(size: 14, height: 1.5),
           ),
         ],
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            for (final t in n.tags)
-              Text('#$t', style: inter(size: 12, color: TC.purpleSoft)),
-            Text(
-              n.trashed ? 'Deleted ${ago(n.deletedAt!)}' : ago(n.updatedAt),
-              style: inter(size: 12, color: TC.muted),
+            Expanded(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  // Which folder (not needed while looking inside it).
+                  if (_folder == null)
+                    if (_folderById(n.folderId) case final f?)
+                      _tagPill(f.name, icon: Icons.folder_outlined),
+                  for (final t in n.tags) _tagPill('#$t'),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                _meta(n),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: inter(size: 12, color: TC.muted),
+              ),
             ),
           ],
         ),
         if (n.trashed) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: GhostButton(label: 'Restore', onTap: () => _restore(n)),
+                child: GhostButton(
+                  label: 'Restore',
+                  onTap: () => _restore(n),
+                  height: 44,
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Pressable(
                   onTap: () => _deleteForever(n),
                   label: 'Delete forever',
-                  radius: 14,
+                  radius: 22,
                   child: Container(
                     height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: TC.dangerTint,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: TC.danger),
+                      color: TC.rose,
+                      borderRadius: BorderRadius.circular(22),
                     ),
-                    child: Text(
-                      'Delete forever',
-                      style: inter(
-                        size: 14,
-                        weight: FontWeight.w600,
-                        color: TC.dangerSoft,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'Delete forever',
+                        style: inter(
+                          size: 14,
+                          weight: FontWeight.w800,
+                          color: TC.roseD,
+                        ),
                       ),
                     ),
                   ),
@@ -740,35 +1120,72 @@ class NotesPageState extends State<NotesPage> {
     );
     final card = AnimatedContainer(
       duration: const Duration(milliseconds: 180),
-      clipBehavior: Clip.antiAlias,
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
-        color: TC.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: selected ? TC.accent : TC.border),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (strip != null) Container(width: 5, color: strip),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                child: content,
-              ),
-            ),
-          ],
+        color: bg ?? TC.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: selected ? TC.berry : (bg ?? TC.line),
+          width: selected ? 2 : 1.5,
         ),
       ),
+      child: content,
     );
     if (n.trashed) return card;
     return Pressable(
       onTap: () => setState(() => _open = n),
       label: 'Open note ${n.title.isEmpty ? 'Untitled' : n.title}',
-      radius: 18,
+      radius: 20,
       lift: false,
       pressScale: 0.98,
       child: card,
     );
   }
+
+  /// Small soft pill on a card: "#work", or a folder name with its icon.
+  Widget _tagPill(String text, {IconData? icon}) => Container(
+    height: 24,
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    decoration: BoxDecoration(
+      color: TC.veil,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 12, color: TC.ink),
+          const SizedBox(width: 4),
+        ],
+        Text(text, style: inter(size: 12, weight: FontWeight.w500)),
+      ],
+    ),
+  );
+}
+
+/// Dashed rounded outline (the empty editor area on wide screens).
+class _DashedBox extends CustomPainter {
+  _DashedBox(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(26),
+    ).deflate(0.75);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    for (final m in (Path()..addRRect(rrect)).computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 9) {
+        canvas.drawPath(m.extractPath(d, d + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBox old) => old.color != color;
 }

@@ -7,11 +7,13 @@ import { NOTE_FIELDS, TRASH_DAYS } from './db.js';
 export function memoryRepo({ now = () => new Date() } = {}) {
   const history = [];
   const notes = [];
+  const folders = [];
   const copy = (n) => n && { ...n, tags: [...n.tags] };
 
   return {
     history,
     notes,
+    folders,
 
     listHistory: async (limit) =>
       [...history].sort((a, b) => b.created_at - a.created_at).slice(0, limit),
@@ -32,7 +34,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       history.length = 0;
     },
 
-    listNotes: async ({ view, tag, q, sort }) => {
+    listNotes: async ({ view, tag, folder, q, sort }) => {
       const match = {
         trash: (n) => n.deleted_at,
         archive: (n) => !n.deleted_at && n.archived,
@@ -44,6 +46,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       return notes
         .filter(match)
         .filter((n) => !tag || n.tags.includes(tag))
+        .filter((n) => !folder || n.folder_id === folder)
         .filter(
           (n) =>
             !text ||
@@ -69,6 +72,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
         checklist: false,
         source: null,
         source_key: null,
+        folder_id: null,
         created_at: t,
         updated_at: t,
         deleted_at: null,
@@ -97,6 +101,47 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       const i = notes.findIndex((x) => x.id === id && x.deleted_at);
       if (i >= 0) notes.splice(i, 1);
       return i >= 0;
+    },
+
+    listFolders: async () =>
+      [...folders]
+        .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+        .map((f) => ({
+          ...f,
+          count: notes.filter((n) => n.folder_id === f.id && !n.deleted_at && !n.archived)
+            .length,
+        })),
+
+    getFolder: async (id) => {
+      const f = folders.find((x) => x.id === id);
+      return f ? { ...f } : null;
+    },
+
+    findFolderByName: async (name) => {
+      const f = folders.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      return f ? { ...f } : null;
+    },
+
+    createFolder: async (name) => {
+      const f = { id: randomUUID(), name, created_at: now() };
+      folders.push(f);
+      return { ...f };
+    },
+
+    renameFolder: async (id, name) => {
+      const f = folders.find((x) => x.id === id);
+      if (!f) return null;
+      f.name = name;
+      return { ...f };
+    },
+
+    deleteFolder: async (id) => {
+      const i = folders.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      folders.splice(i, 1);
+      // Like "on delete set null": the notes stay, outside any folder.
+      for (const n of notes) if (n.folder_id === id) n.folder_id = null;
+      return true;
     },
 
     purgeOldTrash: async () => {

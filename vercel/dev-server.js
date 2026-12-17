@@ -20,6 +20,7 @@ const routes = {
   claude: (await import('./api/claude.js')).default,
   history: (await import('./api/history.js')).default,
   notes: (await import('./api/notes.js')).default,
+  folders: (await import('./api/folders.js')).default,
 };
 
 createServer(async (req, res) => {

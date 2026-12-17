@@ -25,6 +25,8 @@ class NoteEditor extends StatefulWidget {
     required this.onAuthExpired,
     required this.onToast,
     this.onReload,
+    this.folders = const [],
+    this.onNewFolder,
   });
 
   final Note note;
@@ -39,6 +41,10 @@ class NoteEditor extends StatefulWidget {
 
   /// Fetch the latest version (changed on another device / tab).
   final Future<void> Function()? onReload;
+
+  /// Folders the note can be moved to, and making a new one (asks a name).
+  final List<Folder> folders;
+  final Future<Folder?> Function()? onNewFolder;
 
   @override
   State<NoteEditor> createState() => _NoteEditorState();
@@ -238,69 +244,232 @@ class _NoteEditorState extends State<NoteEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final strip = _note.colorValue;
-    return Container(
+    // The whole editor takes the note's colour, like the design.
+    final bg = _note.colorValue ?? TC.card;
+    final web = !widget.fullScreen;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
       decoration: BoxDecoration(
-        color: TC.surface,
-        borderRadius: BorderRadius.circular(widget.fullScreen ? 20 : 22),
-        border: Border.all(color: strip?.withValues(alpha: 0.6) ?? TC.border),
+        color: bg,
+        borderRadius: BorderRadius.circular(web ? 26 : 0),
+        border: web && _note.colorValue == null
+            ? Border.all(color: TC.line, width: 1.5)
+            : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _toolbar(),
-          const Divider(height: 1, color: TC.border),
+          Padding(
+            padding: EdgeInsets.fromLTRB(web ? 12 : 8, web ? 12 : 6, 8, 0),
+            child: _toolbar(),
+          ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+              padding: EdgeInsets.fromLTRB(
+                web ? 24 : 20,
+                12,
+                web ? 24 : 20,
+                20,
+              ),
               children: [
+                Align(alignment: Alignment.centerLeft, child: _folderMenu()),
+                const SizedBox(height: 14),
                 TextField(
                   controller: _title,
                   onChanged: (v) => _change({'title': v}),
                   maxLength: 200,
-                  style: grotesk(size: 22, spacing: -0.3),
-                  cursorColor: TC.accent,
+                  style: grotesk(size: web ? 32 : 28, spacing: -0.5),
+                  cursorColor: TC.ink,
                   decoration: InputDecoration.collapsed(
                     hintText: 'Title',
-                    hintStyle: grotesk(size: 22, color: TC.placeholder),
+                    hintStyle: grotesk(size: web ? 32 : 28, color: TC.muted),
                   ).copyWith(counterText: ''),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 _tagsRow(),
-                const SizedBox(height: 12),
-                _colors(),
-                const SizedBox(height: 16),
-                if (_note.checklist) _checklist() else _plainBody(),
+                const SizedBox(height: 14),
+                if (_note.checklist) _checklist() else _plainBody(web: web),
               ],
             ),
           ),
-          const Divider(height: 1, color: TC.border),
           _footer(),
         ],
       ),
     );
   }
 
+  /// Round 44 px toolbar icon; [on] gets a soft fill (pinned, checklist).
   Widget _icon(
     IconData icon,
     String label,
     VoidCallback onTap, {
-    Color color = TC.textSoft,
+    Color? color,
+    bool on = false,
   }) => Tooltip(
     message: label,
     child: Pressable(
       onTap: onTap,
       label: label,
-      radius: 20,
+      radius: 22,
       lift: false,
-      child: SizedBox(
-        width: 40,
+      child: Container(
+        width: 44,
         height: 44,
-        child: Icon(icon, size: 20, color: color),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: on ? TC.veil : Colors.transparent,
+        ),
+        child: Icon(icon, size: 19, color: color ?? TC.ink),
       ),
     ),
   );
+
+  /// Puts the note in a folder ([folderId] null = take it out of one).
+  Future<void> _moveTo(String? folderId) async {
+    if (folderId == _note.folderId) return;
+    await _flush(); // typed text first
+    try {
+      final saved = await widget.api.updateNote(_note.id, {
+        'folder_id': folderId,
+      });
+      widget.onSaved(saved);
+      if (!mounted) return;
+      setState(() => _note = saved);
+      final name = widget.folders
+          .where((f) => f.id == folderId)
+          .firstOrNull
+          ?.name;
+      widget.onToast(
+        folderId == null
+            ? 'Taken out of the folder'
+            : 'Moved to ${name ?? 'the new folder'}',
+      );
+    } on AuthExpired {
+      widget.onAuthExpired();
+    } on ApiException catch (e) {
+      widget.onToast(e.message);
+    }
+  }
+
+  Future<void> _onFolderPicked(String value) async {
+    if (value == '+') {
+      final f = await widget.onNewFolder?.call();
+      if (f != null) await _moveTo(f.id);
+      return;
+    }
+    await _moveTo(value.isEmpty ? null : value);
+  }
+
+  /// Folder pill under the toolbar ("Work ▾"): opens a list to move the note.
+  Widget _folderMenu() {
+    final current = _note.folderId;
+    final inFolder = widget.folders.where((f) => f.id == current).firstOrNull;
+    PopupMenuEntry<String> item(
+      String value,
+      String label,
+      IconData icon, {
+      bool on = false,
+    }) => PopupMenuItem<String>(
+      value: value,
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: on ? TC.berryT : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: on ? TC.berryD : TC.muted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: inter(
+                  size: 14,
+                  weight: on ? FontWeight.w800 : FontWeight.w500,
+                  color: on ? TC.berryD : TC.ink,
+                ),
+              ),
+            ),
+            if (on) Icon(Icons.check_rounded, size: 18, color: TC.berryD),
+          ],
+        ),
+      ),
+    );
+
+    return PopupMenuButton<String>(
+      tooltip: inFolder == null ? 'Move to folder' : 'Folder: ${inFolder.name}',
+      color: TC.card,
+      elevation: 12,
+      shadowColor: Colors.black26,
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 8),
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 260),
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: TC.line, width: 1.5),
+      ),
+      onSelected: _onFolderPicked,
+      itemBuilder: (_) => [
+        PopupMenuItem<String>(
+          enabled: false,
+          height: 30,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+          child: Text('MOVE TO FOLDER', style: capsLabel()),
+        ),
+        item('', 'No folder', Icons.folder_off_outlined, on: current == null),
+        for (final f in widget.folders)
+          item(
+            f.id,
+            f.name,
+            f.id == current ? Icons.folder_open_rounded : Icons.folder_outlined,
+            on: f.id == current,
+          ),
+        if (widget.onNewFolder != null) ...[
+          const PopupMenuDivider(height: 9),
+          item('+', 'New folder…', Icons.create_new_folder_outlined),
+        ],
+      ],
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.only(left: 14, right: 10),
+        decoration: BoxDecoration(
+          color: TC.veil,
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              inFolder == null
+                  ? Icons.folder_outlined
+                  : Icons.folder_open_rounded,
+              size: 17,
+              color: TC.ink,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                inFolder?.name ?? 'No folder',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: inter(size: 13, weight: FontWeight.w500),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.expand_more_rounded, size: 18, color: TC.ink),
+          ],
+        ),
+      ),
+    );
+  }
 
   bool _reloading = false;
 
@@ -318,61 +487,77 @@ class _NoteEditorState extends State<NoteEditor> {
       _Save.saving => 'Saving…',
       _Save.failed => "Couldn't save, retrying…",
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      child: Row(
-        children: [
-          _icon(
-            widget.fullScreen ? Icons.arrow_back_rounded : Icons.close_rounded,
-            widget.fullScreen ? 'Back to notes' : 'Close note',
-            _close,
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                status,
-                overflow: TextOverflow.ellipsis,
-                style: inter(
-                  size: 12,
-                  color: _status == _Save.failed ? TC.dangerSoft : TC.muted,
+    final failed = _status == _Save.failed;
+    return Row(
+      children: [
+        _icon(
+          widget.fullScreen ? Icons.chevron_left_rounded : Icons.close_rounded,
+          widget.fullScreen ? 'Back to notes' : 'Close note',
+          _close,
+        ),
+        const SizedBox(width: 2),
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Row(
+              children: [
+                Icon(
+                  failed
+                      ? Icons.cloud_off_rounded
+                      : (_status == _Save.saving
+                            ? Icons.cloud_upload_outlined
+                            : Icons.cloud_done_outlined),
+                  size: 15,
+                  color: failed ? TC.roseD : TC.muted,
                 ),
-              ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    status,
+                    overflow: TextOverflow.ellipsis,
+                    style: inter(
+                      size: 13,
+                      weight: FontWeight.w500,
+                      color: failed ? TC.roseD : TC.muted,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          if (widget.onReload != null)
-            _icon(
-              Icons.refresh_rounded,
-              'Reload note',
-              _reloading ? () {} : _reload,
-            ),
+        ),
+        if (widget.onReload != null)
           _icon(
-            _note.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-            _note.pinned ? 'Unpin' : 'Pin to top',
-            () => _change({'pinned': !_note.pinned}, now: true),
-            color: _note.pinned ? TC.accent : TC.textSoft,
+            Icons.refresh_rounded,
+            'Reload note',
+            _reloading ? () {} : _reload,
           ),
-          _icon(
-            _note.checklist ? Icons.notes_rounded : Icons.checklist_rounded,
-            _note.checklist ? 'Turn into plain text' : 'Turn into checklist',
-            _toggleChecklist,
-          ),
-          _icon(Icons.copy_rounded, 'Copy note', _copy),
-          _icon(
-            _note.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-            _note.archived ? 'Unarchive' : 'Archive',
-            () async {
-              await _flush();
-              widget.onToggleArchive(_note);
-            },
-          ),
-          _icon(Icons.delete_outline_rounded, 'Move to trash', () async {
+        _icon(
+          _note.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+          _note.pinned ? 'Unpin' : 'Pin to top',
+          () => _change({'pinned': !_note.pinned}, now: true),
+          on: _note.pinned,
+        ),
+        _icon(
+          Icons.checklist_rounded,
+          _note.checklist ? 'Turn into plain text' : 'Turn into checklist',
+          _toggleChecklist,
+          on: _note.checklist,
+        ),
+        _icon(Icons.copy_rounded, 'Copy note', _copy),
+        _icon(
+          _note.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+          _note.archived ? 'Unarchive' : 'Archive',
+          () async {
             await _flush();
-            widget.onTrash(_note);
-          }, color: TC.dangerSoft),
-        ],
-      ),
+            widget.onToggleArchive(_note);
+          },
+        ),
+        _icon(Icons.delete_outline_rounded, 'Move to trash', () async {
+          await _flush();
+          widget.onTrash(_note);
+        }),
+      ],
     );
   }
 
@@ -383,17 +568,16 @@ class _NoteEditorState extends State<NoteEditor> {
     children: [
       for (final t in _note.tags)
         Container(
-          height: 30,
-          padding: const EdgeInsets.only(left: 10, right: 4),
+          height: 32,
+          padding: const EdgeInsets.only(left: 12, right: 2),
           decoration: BoxDecoration(
-            color: TC.purpleTint,
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: TC.purpleBorder),
+            color: TC.veil,
+            borderRadius: BorderRadius.circular(16),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('#$t', style: inter(size: 13, color: TC.purpleSoft)),
+              Text('#$t', style: inter(size: 13, weight: FontWeight.w500)),
               Semantics(
                 button: true,
                 label: 'Remove tag $t',
@@ -401,46 +585,40 @@ class _NoteEditorState extends State<NoteEditor> {
                   onTap: () => _change({
                     'tags': _note.tags.where((x) => x != t).toList(),
                   }, now: true),
-                  child: const Padding(
-                    padding: EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 14,
-                      color: TC.purpleSoft,
-                    ),
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(Icons.close_rounded, size: 14, color: TC.muted),
                   ),
                 ),
               ),
             ],
           ),
         ),
-      SizedBox(
-        width: 120,
-        height: 30,
-        child: TextField(
-          controller: _tagInput,
-          onSubmitted: _addTag,
-          style: inter(size: 13),
-          cursorColor: TC.accent,
-          decoration: InputDecoration(
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 7,
-            ),
-            hintText: '+ Add tag',
-            hintStyle: inter(size: 13, color: TC.placeholder),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(15),
-              borderSide: const BorderSide(color: TC.borderStrong),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(15),
-              borderSide: const BorderSide(color: TC.borderStrong),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(15),
-              borderSide: const BorderSide(color: TC.accent),
+      // "+ Add tag": a dashed pill you type into.
+      CustomPaint(
+        painter: _DashedPill(TC.veil2),
+        child: SizedBox(
+          width: 116,
+          height: 32,
+          child: TextField(
+            controller: _tagInput,
+            onSubmitted: _addTag,
+            style: inter(size: 13, weight: FontWeight.w500),
+            cursorColor: TC.ink,
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
+              hintText: '+ Add tag',
+              hintStyle: inter(
+                size: 13,
+                weight: FontWeight.w500,
+                color: TC.muted,
+              ),
+              border: InputBorder.none,
             ),
           ),
         ),
@@ -448,46 +626,54 @@ class _NoteEditorState extends State<NoteEditor> {
     ],
   );
 
+  /// Colour picker: seven circles, the chosen one ringed in ink.
   Widget _colors() => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
       for (final e in noteColors.entries)
         Semantics(
           button: true,
           selected: _note.color == e.key,
           label: 'Colour ${e.key}',
-          child: GestureDetector(
-            onTap: () => _change({'color': e.key}, now: true),
-            child: Container(
-              width: 26,
-              height: 26,
-              margin: const EdgeInsets.only(right: 10),
-              decoration: BoxDecoration(
-                color: e.value ?? Colors.transparent,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: _note.color == e.key ? TC.text : TC.borderStrong,
-                  width: _note.color == e.key ? 2 : 1,
+          child: Tooltip(
+            message: e.key == 'none' ? 'No colour' : e.key,
+            child: GestureDetector(
+              onTap: () => _change({'color': e.key}, now: true),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: e.value ?? TC.card,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: _note.color == e.key ? TC.ink : TC.veil2,
+                        width: _note.color == e.key ? 3 : 1.5,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              child: e.value == null
-                  ? const Icon(Icons.block_rounded, size: 14, color: TC.muted)
-                  : null,
             ),
           ),
         ),
     ],
   );
 
-  Widget _plainBody() => TextField(
+  Widget _plainBody({required bool web}) => TextField(
     controller: _body,
     onChanged: (v) => _change({'body': v}),
     maxLines: null,
-    minLines: 12,
-    style: inter(size: 16, height: 1.6),
-    cursorColor: TC.accent,
+    minLines: 10,
+    style: inter(size: web ? 17 : 16, height: web ? 1.7 : 1.6),
+    cursorColor: TC.ink,
     decoration: InputDecoration.collapsed(
       hintText: 'Write your note…',
-      hintStyle: inter(size: 16, color: TC.placeholder),
+      hintStyle: inter(size: web ? 17 : 16, color: TC.muted),
     ),
   );
 
@@ -495,91 +681,144 @@ class _NoteEditorState extends State<NoteEditor> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (var i = 0; i < _items.length; i++)
-        Row(
-          children: [
-            Checkbox(
-              value: _items[i].done,
-              activeColor: TC.accent,
-              checkColor: TC.bg,
-              side: const BorderSide(color: TC.borderStrong, width: 1.5),
-              onChanged: (v) {
-                setState(() => _items[i].done = v ?? false);
-                _change({'body': ChecklistItem.format(_items)}, now: true);
-              },
-            ),
-            Expanded(
-              child: TextField(
-                controller: _itemText[i],
-                focusNode: _itemFocus[i],
-                onChanged: (v) {
-                  _items[i].text = v;
-                  _itemsChanged();
-                },
-                onSubmitted: (_) => _addItem(i),
-                textInputAction: TextInputAction.next,
-                style:
-                    inter(
-                      size: 16,
-                      color: _items[i].done ? TC.muted : TC.text,
-                    ).copyWith(
-                      decoration: _items[i].done
-                          ? TextDecoration.lineThrough
-                          : null,
-                    ),
-                cursorColor: TC.accent,
-                decoration: InputDecoration.collapsed(
-                  hintText: 'List item',
-                  hintStyle: inter(size: 16, color: TC.placeholder),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 34,
+                child: Checkbox(
+                  value: _items[i].done,
+                  onChanged: (v) {
+                    setState(() => _items[i].done = v ?? false);
+                    _change({'body': ChecklistItem.format(_items)}, now: true);
+                  },
                 ),
               ),
-            ),
-            _icon(
-              Icons.close_rounded,
-              'Remove item',
-              () => _removeItem(i),
-              color: TC.muted,
-            ),
-          ],
+              const SizedBox(width: 4),
+              Expanded(
+                child: TextField(
+                  controller: _itemText[i],
+                  focusNode: _itemFocus[i],
+                  onChanged: (v) {
+                    _items[i].text = v;
+                    _itemsChanged();
+                  },
+                  onSubmitted: (_) => _addItem(i),
+                  textInputAction: TextInputAction.next,
+                  style:
+                      inter(
+                        size: 16,
+                        color: _items[i].done ? TC.muted : TC.ink,
+                      ).copyWith(
+                        decoration: _items[i].done
+                            ? TextDecoration.lineThrough
+                            : null,
+                      ),
+                  cursorColor: TC.ink,
+                  decoration: InputDecoration.collapsed(
+                    hintText: 'List item',
+                    hintStyle: inter(size: 16, color: TC.muted),
+                  ),
+                ),
+              ),
+              _icon(
+                Icons.close_rounded,
+                'Remove item',
+                () => _removeItem(i),
+                color: TC.muted,
+              ),
+            ],
+          ),
         ),
       Align(
         alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => _addItem(_items.length - 1),
-          icon: const Icon(Icons.add_rounded, size: 18, color: TC.accent),
-          label: Text('Add item', style: inter(size: 14, color: TC.accent)),
+        child: Pressable(
+          onTap: () => _addItem(_items.length - 1),
+          label: 'Add item',
+          radius: 22,
+          lift: false,
+          child: SizedBox(
+            height: 44,
+            child: ExcludeSemantics(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 34,
+                    child: Icon(Icons.add_rounded, size: 20, color: TC.muted),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Add item',
+                    style: inter(
+                      size: 15,
+                      weight: FontWeight.w500,
+                      color: TC.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     ],
   );
 
+  /// Bottom: colour circles, then "Edited … · N words".
   Widget _footer() {
     final done = _note.checklist ? _items.where((i) => i.done).length : 0;
     final words = _note.wordCount;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-      child: Row(
+      padding: EdgeInsets.fromLTRB(
+        widget.fullScreen ? 16 : 20,
+        0,
+        widget.fullScreen ? 16 : 20,
+        widget.fullScreen ? 12 : 16,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Flexible(
-            child: Text(
-              '$words ${words == 1 ? 'word' : 'words'}'
-              '${_note.checklist ? ' · $done/${_items.length} done' : ''}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: inter(size: 12, color: TC.muted),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              'Edited ${ago(_note.updatedAt)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.end,
-              style: inter(size: 12, color: TC.muted),
-            ),
+          _colors(),
+          const SizedBox(height: 6),
+          Text(
+            'Edited ${ago(_note.updatedAt)} · '
+            '$words ${words == 1 ? 'word' : 'words'}'
+            '${_note.checklist ? ' · $done/${_items.length} done' : ''}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: inter(size: 12, color: TC.muted),
           ),
         ],
       ),
     );
   }
+}
+
+/// Dashed rounded outline ("+ Add tag").
+class _DashedPill extends CustomPainter {
+  _DashedPill(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(size.height / 2),
+    ).deflate(0.75);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    for (final m in (Path()..addRRect(rrect)).computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 7) {
+        canvas.drawPath(m.extractPath(d, d + 4), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedPill old) => old.color != color;
 }

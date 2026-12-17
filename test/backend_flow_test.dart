@@ -13,6 +13,7 @@ import 'package:thinklet/main.dart';
 /// In-memory stand-in for thinklet/vercel/api.
 class FakeBackend {
   final notes = <Map<String, dynamic>>[];
+  final folders = <Map<String, dynamic>>[];
   final history = <Map<String, dynamic>>[];
   final requests = <String>[];
   bool rejectClaude = false; // simulate an expired sign-in
@@ -75,16 +76,49 @@ class FakeBackend {
         return _json({'entry': h});
       case ('GET', 'notes'):
         final view = q['view'] ?? 'all';
-        final list = notes.where((n) {
-          final trashed = n['deleted_at'] != null;
-          return switch (view) {
-            'trash' => trashed,
-            'archive' => !trashed && n['archived'] == true,
-            'pinned' => !trashed && n['pinned'] == true,
-            _ => !trashed && n['archived'] != true,
-          };
-        }).toList();
-        return _json({'notes': list});
+        final list = notes
+            .where((n) {
+              final trashed = n['deleted_at'] != null;
+              return switch (view) {
+                'trash' => trashed,
+                'archive' => !trashed && n['archived'] == true,
+                'pinned' => !trashed && n['pinned'] == true,
+                _ => !trashed && n['archived'] != true,
+              };
+            })
+            .where((n) => q['folder'] == null || n['folder_id'] == q['folder']);
+        return _json({'notes': list.toList()});
+      case ('GET', 'folders'):
+        return _json({
+          'folders': [
+            for (final f in folders)
+              {
+                ...f,
+                'count': notes
+                    .where(
+                      (n) =>
+                          n['folder_id'] == f['id'] &&
+                          n['deleted_at'] == null &&
+                          n['archived'] != true,
+                    )
+                    .length,
+              },
+          ],
+        });
+      case ('POST', 'folders'):
+        final f = {'id': 'f${++_id}', 'name': body['name']};
+        folders.add(f);
+        return _json({'folder': f});
+      case ('PATCH', 'folders'):
+        final f = folders.firstWhere((x) => x['id'] == q['id']);
+        f['name'] = body['name'];
+        return _json({'folder': f});
+      case ('DELETE', 'folders'):
+        folders.removeWhere((x) => x['id'] == q['id']);
+        for (final n in notes) {
+          if (n['folder_id'] == q['id']) n['folder_id'] = null;
+        }
+        return _json({'ok': true});
       case ('POST', 'notes'):
         if (q['action'] != null) {
           final n = notes.firstWhere((x) => x['id'] == q['id']);
@@ -239,7 +273,11 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Back to notes'));
     await settle(tester);
     expect(find.text('Groceries'), findsOneWidget);
-    expect(find.text('☑ milk'), findsOneWidget);
+    // The card shows the ticked item struck through (with a drawn tick box).
+    expect(
+      tester.widget<Text>(find.text('milk')).style?.decoration,
+      TextDecoration.lineThrough,
+    );
     await tester.tap(find.text('Groceries'));
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Move to trash'));
@@ -259,10 +297,12 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Trash'),
       150,
-      scrollable: find.ancestor(
-        of: find.text('All'),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('note-filters')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await tester.tap(find.text('Trash'));
     await settle(tester);
@@ -311,6 +351,63 @@ void main() {
     await settle(tester);
     expect(find.text('new text from my phone'), findsOneWidget);
     expect(find.text('old text'), findsNothing);
+  });
+
+  testWidgets('folders: make one, add a note, move it out, delete', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+
+    // New folder button in the search row: it opens, empty.
+    await tester.tap(find.bySemanticsLabel('New folder'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'Work');
+    await tester.tap(find.text('Create'));
+    await settle(tester);
+    expect(server.folders.single['name'], 'Work');
+    expect(find.textContaining('This folder is empty'), findsOneWidget);
+
+    // A note made here goes in the folder.
+    await tester.tap(find.text('New note'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).first, 'Meeting');
+    await tester.pump(const Duration(milliseconds: 1500));
+    await settle(tester);
+    expect(server.notes.single['folder_id'], server.folders.single['id']);
+    await tester.tap(find.bySemanticsLabel('Back to notes'));
+    await settle(tester);
+    expect(find.text('Meeting'), findsOneWidget);
+    expect(find.text('Work  1'), findsOneWidget); // chip shows the count
+
+    // In All notes the card says which folder it's in.
+    await tester.tap(find.text('All'));
+    await settle(tester);
+    expect(find.text('Work'), findsOneWidget); // label on the card
+
+    // Move it out of the folder from the note's menu.
+    await tester.tap(find.text('Meeting'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Folder: Work'));
+    await settle(tester);
+    await tester.tap(find.text('No folder'));
+    await settle(tester);
+    expect(server.notes.single['folder_id'], isNull);
+    expect(find.text('Taken out of the folder'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Back to notes'));
+    await settle(tester);
+
+    // Delete the folder: the note is still there.
+    await tester.tap(find.text('Work'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Delete folder'));
+    await settle(tester);
+    await tester.tap(find.text('Delete folder'));
+    await settle(tester);
+    expect(server.folders, isEmpty);
+    expect(server.notes.single['title'], 'Meeting');
+    expect(find.text('Meeting'), findsOneWidget); // back in All notes
   });
 
   testWidgets('an empty new note is thrown away on close', (tester) async {

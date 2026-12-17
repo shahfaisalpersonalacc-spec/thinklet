@@ -14,6 +14,8 @@ const login = (await import('../api/login.js')).default;
 const history = (await import('../api/history.js')).default;
 const notes = (await import('../api/notes.js')).default;
 const claude = (await import('../api/claude.js')).default;
+const folders = (await import('../api/folders.js')).default;
+const { randomUUID } = await import('node:crypto');
 
 let repo;
 let clock;
@@ -192,6 +194,55 @@ test('notes: bad fields are refused', async () => {
     assert.equal((await call(notes, { method: 'POST', token: t, body })).status, 400);
   }
   assert.equal((await call(notes, { token: t, query: { view: 'bin' } })).status, 400);
+});
+
+test('folders: create, file notes, filter, counts, rename, delete', async () => {
+  const t = token();
+  const mk = async (name) => call(folders, { method: 'POST', token: t, body: { name } });
+  const work = (await mk('  Work   stuff ')).body.folder;
+  assert.equal(work.name, 'Work stuff'); // trimmed, spaces squeezed
+  const home = (await mk('Home')).body.folder;
+  assert.equal((await mk('home')).status, 409); // same name, any case
+  assert.equal((await mk('   ')).status, 400);
+
+  const note = async (b) => (await call(notes, { method: 'POST', token: t, body: b })).body.note;
+  const a = await note({ title: 'Plan', folder_id: work.id });
+  await note({ title: 'Loose' });
+  assert.equal(a.folder_id, work.id);
+  assert.equal(
+    (await call(notes, { method: 'POST', token: t, body: { folder_id: randomUUID() } })).status,
+    400, // no such folder
+  );
+
+  const titles = async (query) =>
+    (await call(notes, { token: t, query })).body.notes.map((n) => n.title);
+  assert.deepEqual(await titles({ folder: work.id }), ['Plan']);
+  assert.deepEqual(await titles({ folder: home.id }), []);
+
+  const list = async () => (await call(folders, { token: t })).body.folders;
+  assert.deepEqual(
+    (await list()).map((f) => [f.name, f.count]),
+    [['Home', 0], ['Work stuff', 1]], // A-Z with counts
+  );
+
+  // Move it to Home, then out of any folder.
+  const move = (folder_id) =>
+    call(notes, { method: 'PATCH', token: t, query: { id: a.id }, body: { folder_id } });
+  assert.equal((await move(home.id)).body.note.folder_id, home.id);
+  assert.equal((await move(null)).body.note.folder_id, null);
+  await move(work.id);
+
+  // Rename: a free name works, a taken one doesn't.
+  const ren = (id, name) => call(folders, { method: 'PATCH', token: t, query: { id }, body: { name } });
+  assert.equal((await ren(work.id, 'Office')).body.folder.name, 'Office');
+  assert.equal((await ren(work.id, 'HOME')).status, 409);
+  assert.equal((await ren(work.id, 'office')).status, 200); // own name, new case
+
+  // Delete the folder: the note stays, just outside any folder.
+  assert.equal((await call(folders, { method: 'DELETE', token: t, query: { id: work.id } })).status, 200);
+  assert.deepEqual((await list()).map((f) => f.name), ['Home']);
+  assert.equal(repo.notes.find((n) => n.id === a.id).folder_id, null);
+  assert.equal((await call(folders, { token: null })).status, 401);
 });
 
 test('CORS: local dev origins allowed, others not', async () => {

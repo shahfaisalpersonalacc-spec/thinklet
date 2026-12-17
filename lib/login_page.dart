@@ -51,24 +51,28 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  InputDecoration _field(String hint, {Widget? suffix}) => InputDecoration(
-    hintText: hint,
-    hintStyle: inter(size: 16, color: TC.placeholder),
-    filled: true,
-    fillColor: TC.surface,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-    suffixIcon: suffix,
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: TC.border),
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: TC.border),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: TC.accent),
+  /// The design's pill field: card, 1.5 px line, berry when focused.
+  InputDecoration _field({Widget? suffix}) {
+    OutlineInputBorder border(Color c) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(26),
+      borderSide: BorderSide(color: c, width: 1.5),
+    );
+    return InputDecoration(
+      filled: true,
+      fillColor: TC.card,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      suffixIcon: suffix,
+      border: border(TC.line),
+      enabledBorder: border(TC.line),
+      focusedBorder: border(TC.berry),
+    );
+  }
+
+  Widget _label(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: ExcludeSemantics(
+      child: Text(text, style: inter(size: 13, weight: FontWeight.w500)),
     ),
   );
 
@@ -76,137 +80,114 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: TC.bg,
-      body: Stack(
-        children: [
-          const Positioned(
-            top: -70,
-            right: -60,
-            child: DriftCircle(size: 220, dashed: true),
-          ),
-          const Positioned(top: -20, right: -10, child: DriftCircle(size: 120)),
-          SafeArea(
-            child: Center(
+      body: SafeArea(
+        child: Stack(
+          children: [
+            const Positioned(top: 20, right: 20, child: ThemeToggle()),
+            Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.fromLTRB(28, 72, 28, 90),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 400),
-                  child: AutofillGroup(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Center(child: ThinkletLogo(size: 64)),
-                        const SizedBox(height: 18),
-                        Text(
-                          'Welcome back',
-                          textAlign: TextAlign.center,
-                          style: grotesk(size: 28, spacing: -0.6),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Sign in to Thinklet',
-                          textAlign: TextAlign.center,
-                          style: inter(size: 15, color: TC.muted),
-                        ),
-                        const SizedBox(height: 28),
-                        Semantics(
-                          label: 'Username',
-                          child: TextField(
-                            controller: _user,
-                            autofillHints: const [AutofillHints.username],
-                            textInputAction: TextInputAction.next,
-                            onSubmitted: (_) => _passFocus.requestFocus(),
-                            style: inter(size: 16),
-                            cursorColor: TC.accent,
-                            decoration: _field('Username'),
+                  child: Rise(
+                    child: AutofillGroup(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Center(child: ThinkletLogo(size: 72)),
+                          const SizedBox(height: 14),
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              'Welcome back',
+                              textAlign: TextAlign.center,
+                              style: grotesk(size: 28, spacing: -0.5),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        Semantics(
-                          label: 'Password',
-                          child: TextField(
-                            controller: _pass,
-                            focusNode: _passFocus,
-                            obscureText: !_show,
-                            autofillHints: const [AutofillHints.password],
-                            textInputAction: TextInputAction.go,
-                            onSubmitted: (_) => _submit(),
-                            style: inter(size: 16),
-                            cursorColor: TC.accent,
-                            decoration: _field(
-                              'Password',
-                              suffix: IconButton(
-                                tooltip: _show
-                                    ? 'Hide password'
-                                    : 'Show password',
-                                onPressed: () => setState(() => _show = !_show),
-                                icon: Icon(
-                                  _show
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  size: 20,
-                                  color: TC.muted,
+                          const SizedBox(height: 4),
+                          Text(
+                            'Sign in to Thinklet',
+                            textAlign: TextAlign.center,
+                            style: inter(size: 15, color: TC.muted),
+                          ),
+                          const SizedBox(height: 28),
+                          _label('Username'),
+                          Semantics(
+                            label: 'Username',
+                            child: TextField(
+                              controller: _user,
+                              autofillHints: const [AutofillHints.username],
+                              textInputAction: TextInputAction.next,
+                              onSubmitted: (_) => _passFocus.requestFocus(),
+                              style: inter(size: 16),
+                              cursorColor: TC.berry,
+                              decoration: _field(),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _label('Password'),
+                          Semantics(
+                            label: 'Password',
+                            child: TextField(
+                              controller: _pass,
+                              focusNode: _passFocus,
+                              obscureText: !_show,
+                              autofillHints: const [AutofillHints.password],
+                              textInputAction: TextInputAction.go,
+                              onSubmitted: (_) => _submit(),
+                              style: inter(size: 16),
+                              cursorColor: TC.berry,
+                              decoration: _field(
+                                suffix: Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: IconButton(
+                                    tooltip: _show
+                                        ? 'Hide password'
+                                        : 'Show password',
+                                    onPressed: () =>
+                                        setState(() => _show = !_show),
+                                    icon: Icon(
+                                      _show
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      size: 19,
+                                      color: TC.muted,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 200),
-                          child: _error == null
-                              ? const SizedBox(width: double.infinity)
-                              : Padding(
-                                  padding: const EdgeInsets.only(top: 12),
-                                  child: Semantics(
-                                    liveRegion: true,
-                                    child: Text(
-                                      _error!,
-                                      style: inter(
-                                        size: 14,
-                                        color: TC.dangerSoft,
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 200),
+                            child: _error == null
+                                ? const SizedBox(width: double.infinity)
+                                : Padding(
+                                    padding: const EdgeInsets.only(top: 12),
+                                    child: Semantics(
+                                      liveRegion: true,
+                                      child: Text(
+                                        _error!,
+                                        style: inter(size: 14, color: TC.roseD),
                                       ),
                                     ),
                                   ),
-                                ),
-                        ),
-                        const SizedBox(height: 20),
-                        Pressable(
-                          onTap: _submit,
-                          label: 'Sign in',
-                          radius: 16,
-                          child: Container(
-                            height: 50,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: TC.accent,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: _busy
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: TC.bg,
-                                    ),
-                                  )
-                                : Text(
-                                    'Sign in',
-                                    style: inter(
-                                      size: 16,
-                                      weight: FontWeight.w600,
-                                      color: TC.bg,
-                                    ),
-                                  ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 20),
+                          PillButton(
+                            label: 'Sign in',
+                            busy: _busy,
+                            onTap: _submit,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

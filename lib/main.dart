@@ -9,39 +9,98 @@ import 'theme.dart';
 /// Empty: no backend (tests / old direct-key builds), no login.
 const _apiBase = String.fromEnvironment('API_BASE');
 
-void main() => runApp(const ThinkletApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppTheme.load(); // open in the light/dark theme picked last time
+  runApp(const ThinkletApp());
+}
 
-class ThinkletApp extends StatelessWidget {
+class ThinkletApp extends StatefulWidget {
   const ThinkletApp({super.key, this.api});
 
   /// Injected in tests; otherwise built from API_BASE.
   final ApiClient? api;
 
   @override
+  State<ThinkletApp> createState() => _ThinkletAppState();
+}
+
+class _ThinkletAppState extends State<ThinkletApp> {
+  late final _api =
+      widget.api ?? (_apiBase.isEmpty ? null : ApiClient(base: _apiBase));
+
+  @override
+  void initState() {
+    super.initState();
+    AppTheme.dark.addListener(_themeChanged);
+  }
+
+  @override
+  void dispose() {
+    AppTheme.dark.removeListener(_themeChanged);
+    super.dispose();
+  }
+
+  /// Colours are read when widgets build, so repaint every screen.
+  void _themeChanged() {
+    setState(() {});
+    void rebuild(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final dark = AppTheme.dark.value;
+    final brightness = dark ? Brightness.dark : Brightness.light;
     return MaterialApp(
       title: 'Thinklet',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        brightness: Brightness.dark,
+        brightness: brightness,
         scaffoldBackgroundColor: TC.bg,
-        fontFamily: 'Inter',
+        fontFamily: 'Nunito',
+        fontFamilyFallback: const ['NotoSansDevanagari'],
         colorScheme: ColorScheme.fromSeed(
-          seedColor: TC.accent,
-          brightness: Brightness.dark,
-          primary: TC.accent,
-          surface: TC.surface,
+          seedColor: TC.berry,
+          brightness: brightness,
+          primary: TC.berry,
+          surface: TC.card,
         ),
-        textSelectionTheme: const TextSelectionThemeData(
-          cursorColor: TC.accent,
-          selectionColor: Color(0x55C6F24E),
-          selectionHandleColor: TC.accent,
+        textSelectionTheme: TextSelectionThemeData(
+          cursorColor: TC.berry,
+          selectionColor: TC.berry.withValues(alpha: 0.3),
+          selectionHandleColor: TC.berry,
+        ),
+        snackBarTheme: SnackBarThemeData(
+          backgroundColor: TC.ink,
+          contentTextStyle: inter(size: 14, color: TC.bg),
+          actionTextColor: TC.berryT,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: TC.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+        ),
+        checkboxTheme: CheckboxThemeData(
+          fillColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? TC.ink : null,
+          ),
+          checkColor: WidgetStatePropertyAll(TC.bg),
+          side: BorderSide(color: TC.ink, width: 1.5),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
       ),
-      home: _AuthGate(
-        api: api ?? (_apiBase.isEmpty ? null : ApiClient(base: _apiBase)),
-      ),
+      home: _AuthGate(api: _api),
     );
   }
 }
@@ -104,7 +163,7 @@ class _AuthGateState extends State<_AuthGate> {
   Widget build(BuildContext context) {
     final api = widget.api;
     if (api == null) return const HomePage();
-    if (_checking) return const Scaffold(backgroundColor: TC.bg);
+    if (_checking) return Scaffold(backgroundColor: TC.bg);
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
       child: _signedIn

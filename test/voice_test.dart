@@ -277,11 +277,18 @@ void main() {
     await tester.tap(find.text('Urdu')); // target language
     await settle(tester);
 
-    await tester.tap(find.text('EN')); // "I will speak in"
+    await tester.tap(find.byTooltip('Language you speak')); // "English ▾"
     await settle(tester);
     await tester.tap(find.text('Hindi').last);
     await settle(tester);
-    expect(find.text('HI'), findsOneWidget);
+    // The chip on the text box now reads "Hindi".
+    expect(
+      find.descendant(
+        of: find.byTooltip('Language you speak'),
+        matching: find.text('Hindi'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.bySemanticsLabel('Speak'));
     await settle(tester);

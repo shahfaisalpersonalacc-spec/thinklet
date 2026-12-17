@@ -135,6 +135,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       widget.claude == null && widget.api == null && _apiKey.isEmpty;
   String _lastText = '';
 
+  bool _noteOpen = false; // phone: a note fills the Notes tab
+
   // Notes needs the backend; without one, always Write.
   late AppTab _tab = widget.api == null ? AppTab.write : widget.initialTab;
 
@@ -846,67 +848,77 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
+  /// Phone: how tall the text box can be so the card fills the screen down
+  /// to the buttons (header, mode switch, card chrome, buttons and the
+  /// Write/Notes switch take the rest). Smaller with the keyboard open.
+  double _phoneTextHeight(BoxConstraints c) {
+    var chrome = 404.0;
+    if (_mode == Mode.translate) chrome += 140; // language chips + tip
+    if (_hasResult) chrome += 60; // the "Your text | result" tabs
+    if (widget.api == null || _keyboardOpen) chrome -= 84; // no bottom switch
+    return (c.maxHeight - chrome).clamp(120.0, 440.0);
+  }
+
+  bool get _keyboardOpen => MediaQuery.viewInsetsOf(context).bottom > 0;
+
+  Widget _phoneColumn(Widget child) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: child,
+    ),
+  );
+
   Widget _mobileLayout(BoxConstraints c) {
+    // A note open on the Notes tab fills the screen, like the design.
+    final editing = _tab == AppTab.notes && _noteOpen;
+    final nav = widget.api != null && !_keyboardOpen && !editing;
     return Stack(
       children: [
-        const Positioned(
-          top: -70,
-          right: -60,
-          child: DriftCircle(size: 220, dashed: true),
-        ),
-        const Positioned(top: -20, right: -10, child: DriftCircle(size: 120)),
         SafeArea(
           child: ExcludeFocus(
             excluding: _histOpen || _toneOpen,
             child: Column(
               children: [
-                if (_tab == AppTab.write) ...[
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(child: _mobileScroll()),
-                        Positioned(
-                          left: 20,
-                          right: 20,
-                          bottom: 8,
-                          child: _swipeBar(),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Pinned: always on screen, and right above the keyboard
-                  // when it is open.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 520),
-                        child: Rise(
-                          delay: const Duration(milliseconds: 240),
-                          child: _actionRow(web: false),
-                        ),
-                      ),
-                    ),
-                  ),
-                ] else
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 520),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _mobileHeader(),
-                              const SizedBox(height: 16),
-                              Expanded(child: _notesPage(wide: false)),
-                            ],
+                Expanded(
+                  child: _tab == AppTab.write
+                      ? _mobileScroll(c)
+                      : Padding(
+                          padding: editing
+                              ? EdgeInsets.zero
+                              : const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                          child: _phoneColumn(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (!editing) ...[
+                                  _mobileHeader(),
+                                  const SizedBox(height: 16),
+                                ],
+                                Expanded(child: _notesPage(wide: false)),
+                              ],
+                            ),
                           ),
                         ),
+                ),
+                // Pinned: always on screen, and right above the keyboard
+                // when it is open.
+                if (_tab == AppTab.write)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                    child: _phoneColumn(
+                      Rise(
+                        delay: const Duration(milliseconds: 200),
+                        child: _actionRow(web: false),
                       ),
                     ),
                   ),
+                if (nav)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                    child: _phoneColumn(_tabSwitch(stretch: true)),
+                  )
+                else
+                  const SizedBox(height: 12),
               ],
             ),
           ),
@@ -918,8 +930,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   /// Phone: the text box and, once there is one, the result beside it. The
-  /// user swipes between the two cards.
-  Widget _mobileSlot() {
+  /// user swipes between the two cards (or taps the tabs above them).
+  Widget _mobileSlot(BoxConstraints c) {
     final result = !_hasResult
         ? null
         : AnimatedSwitcher(
@@ -945,7 +957,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         _showResult[_mode] = page == 1;
         _swipedOnce = true;
       }),
-      first: _inputCard(web: false),
+      first: _inputCard(web: false, height: _phoneTextHeight(c)),
       second: result,
     );
   }
@@ -958,137 +970,93 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     return e.kind == 'explanation' ? 'Meaning' : 'Translation';
   }
 
-  /// Floating indicator for the swipeable cards: the two page names (tappable too, for mouse and screen-reader users) and dots
-  /// that stretch and recolor live as the finger drags.
-  Widget _swipeBar() {
-    final show = _hasResult && !_histOpen && !_toneOpen;
-    final color = _mode == Mode.translate ? TC.purple : TC.accent;
-    void goTo(int page) => setState(() => _showResult[_mode] = page == 1);
-
-    Widget bar() => AnimatedBuilder(
+  /// "Your text | Correction" tabs above the swipeable cards. The underline
+  /// follows the finger while swiping; tapping a tab switches too.
+  Widget _resultTabs() {
+    void goTo(int page) => setState(() {
+      _showResult[_mode] = page == 1;
+      _swipedOnce = true;
+    });
+    return AnimatedBuilder(
       animation: _swipe,
       builder: (context, _) {
         final p = _swipe.value.clamp(0.0, 1.0);
-        Widget label(String text, String semantics, double on, int page) =>
-            Pressable(
-              label: semantics,
-              radius: 18,
-              lift: false,
-              onTap: () => goTo(page),
-              child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                child: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: inter(
-                    size: 13,
-                    weight: FontWeight.w600,
-                    color: Color.lerp(TC.muted, color, on)!,
+        Widget tab(String text, String semantics, double on, int page) =>
+            Expanded(
+              child: Semantics(
+                selected: on > 0.5,
+                child: Pressable(
+                  label: semantics,
+                  radius: 4,
+                  lift: false,
+                  pressScale: 0.98,
+                  onTap: () => goTo(page),
+                  child: Container(
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          width: 3,
+                          color: Color.lerp(TC.line, TC.berry, on)!,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: inter(
+                        size: 14,
+                        weight: FontWeight.w800,
+                        color: Color.lerp(TC.muted, TC.ink, on)!,
+                      ),
+                    ),
                   ),
                 ),
               ),
             );
-        Widget dot(double on) => Container(
-          width: 6 + 14 * on,
-          height: 6,
-          margin: const EdgeInsets.symmetric(horizontal: 2.5),
-          decoration: BoxDecoration(
-            color: Color.lerp(TC.borderStrong, color, on),
-            borderRadius: BorderRadius.circular(3),
-          ),
-        );
-        return Container(
-          height: 44,
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: TC.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: Color.lerp(TC.border, color.withValues(alpha: 0.5), p)!,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x80000000),
-                blurRadius: 18,
-                offset: Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: label('Your text', 'Back to your text', 1 - p, 0),
-              ),
-              dot(1 - p),
-              dot(p),
-              Flexible(child: label(_resultName, 'Show $_resultName', p, 1)),
-            ],
-          ),
+        return Row(
+          children: [
+            tab('Your text', 'Back to your text', 1 - p, 0),
+            tab(_resultName, 'Show $_resultName', p, 1),
+          ],
         );
       },
     );
-
-    return Center(
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 260),
-        switchInCurve: easeOutSoft,
-        transitionBuilder: (child, a) => FadeTransition(
-          opacity: a,
-          child: ScaleTransition(scale: a, child: child),
-        ),
-        child: show
-            ? KeyedSubtree(key: const ValueKey('swipe-bar'), child: bar())
-            : const SizedBox.shrink(key: ValueKey('swipe-none')),
-      ),
-    );
   }
 
-  Widget _mobileScroll() {
-    return
-    // Content fades out softly as it reaches the button bar.
-    ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) => LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: const [Colors.white, Colors.white, Colors.transparent],
-        stops: [0, 1 - (20 / rect.height).clamp(0.0, 1.0), 1],
-      ).createShader(rect),
-      child: SingleChildScrollView(
-        // Extra room at the bottom so the floating switch
-        // never covers the end of the card.
-        padding: EdgeInsets.fromLTRB(20, 24, 20, _hasResult ? 76 : 28),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Rise(child: _mobileHeader()),
-                const SizedBox(height: 18),
-                Rise(
-                  delay: const Duration(milliseconds: 80),
-                  child: _headline(web: false),
-                ),
-                const SizedBox(height: 18),
-                Rise(
-                  delay: const Duration(milliseconds: 120),
-                  child: _modeBlock(),
-                ),
-                const SizedBox(height: 18),
-                Rise(
-                  delay: const Duration(milliseconds: 160),
-                  child: _mobileSlot(),
-                ),
-                const SizedBox(height: 18),
-                ..._results(web: false),
-              ],
+  Widget _mobileScroll(BoxConstraints c) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+      child: _phoneColumn(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Rise(child: _mobileHeader()),
+            const SizedBox(height: 16),
+            Rise(delay: const Duration(milliseconds: 60), child: _modeBlock()),
+            const SizedBox(height: 16),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 250),
+              curve: easeOutSoft,
+              alignment: Alignment.topCenter,
+              child: _hasResult
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: _resultTabs(),
+                    )
+                  : const SizedBox(width: double.infinity),
             ),
-          ),
+            Rise(
+              delay: const Duration(milliseconds: 120),
+              child: _mobileSlot(c),
+            ),
+            for (final w in _results(web: false)) ...[
+              const SizedBox(height: 16),
+              w,
+            ],
+          ],
         ),
       ),
     );
@@ -1103,12 +1071,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final fit = c.maxHeight >= _fitMinHeight;
     return Stack(
       children: [
-        const Positioned(
-          top: -110,
-          right: -80,
-          child: DriftCircle(size: 340, dashed: true),
-        ),
-        const Positioned(top: -30, right: 10, child: DriftCircle(size: 180)),
         ExcludeFocus(
           excluding: _histOpen,
           child: _tab == AppTab.notes
@@ -1129,13 +1091,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final left = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Too short for the headline: the text box needs the room.
+        if (c.maxHeight >= 720) ...[
+          _headline(web: true, compact: compact),
+          SizedBox(height: compact ? 14 : 18),
+        ],
         _modeBlock(),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         if (fit)
           Expanded(child: _inputCard(web: true, fill: true))
         else
           _inputCard(web: true),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         _actionRow(web: true),
       ],
     );
@@ -1149,12 +1116,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           : CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: Rise(delay: const Duration(milliseconds: 160), child: left),
+          child: Rise(delay: const Duration(milliseconds: 100), child: left),
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 28),
         Expanded(
           child: Rise(
-            delay: const Duration(milliseconds: 240),
+            delay: const Duration(milliseconds: 180),
             child: fit
                 ? SingleChildScrollView(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -1167,19 +1134,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1120),
+        constraints: const BoxConstraints(maxWidth: 1160),
         child: Padding(
           padding: EdgeInsets.fromLTRB(24, 20, 24, fit ? 24 : 56),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Rise(child: _webHeader()),
-              SizedBox(height: compact ? 20 : 44),
-              Rise(
-                delay: const Duration(milliseconds: 80),
-                child: _headline(web: true, compact: compact),
-              ),
-              SizedBox(height: compact ? 20 : 32),
+              SizedBox(height: compact ? 12 : 16),
               if (fit) Expanded(child: columns) else columns,
             ],
           ),
@@ -1191,14 +1153,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   /// Wide Notes tab: header, then the list and editor side by side.
   Widget _webNotes() => Center(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1120),
+      constraints: const BoxConstraints(maxWidth: 1160),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _webHeader(),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             Expanded(child: _notesPage(wide: true)),
           ],
         ),
@@ -1211,6 +1173,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     api: widget.api!,
     wide: wide,
     onAuthExpired: _signOut,
+    onEditingChanged: (open) {
+      if (mounted && open != _noteOpen) setState(() => _noteOpen = open);
+    },
   );
 
   void _setTab(AppTab t) {
@@ -1224,43 +1189,46 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     widget.onTabChanged?.call(t);
   }
 
-  /// Write | Notes switch in the header. [compact] (phone): icons only, so
-  /// it fits beside History and Sign out.
-  Widget _tabSwitch({bool compact = false}) {
+  /// Write | Notes switch: at the bottom on phones ([stretch]), in the
+  /// header (240 px) on wide screens. The open one is filled berry.
+  Widget _tabSwitch({bool stretch = false}) {
     Widget seg(AppTab t, String label, IconData icon) {
       final on = _tab == t;
-      final color = on ? TC.bg : TC.textSoft;
-      return Semantics(
-        selected: on,
-        child: Tooltip(
-          message: label,
+      final color = on ? TC.onBerry : TC.muted;
+      return Expanded(
+        child: Semantics(
+          selected: on,
           child: Pressable(
             onTap: () => _setTab(t),
             label: label,
-            radius: 18,
+            radius: 22,
             lift: false,
+            pressScale: 0.96,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              height: 36,
-              width: compact ? 40 : null,
-              padding: compact
-                  ? EdgeInsets.zero
-                  : const EdgeInsets.symmetric(horizontal: 16),
+              duration: const Duration(milliseconds: 220),
+              height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: on ? TC.accent : Colors.transparent,
-                borderRadius: BorderRadius.circular(18),
+                color: on ? TC.berry : Colors.transparent,
+                borderRadius: BorderRadius.circular(22),
               ),
-              child: compact
-                  ? Icon(icon, size: 20, color: color)
-                  : Text(
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 17, color: color),
+                    const SizedBox(width: 8),
+                    Text(
                       label,
                       style: inter(
                         size: 14,
-                        weight: FontWeight.w600,
+                        weight: FontWeight.w800,
                         color: color,
                       ),
                     ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -1268,17 +1236,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
 
     return Container(
+      width: stretch ? double.infinity : 240,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: TC.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: TC.border),
+        color: TC.card,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: TC.line, width: 1.5),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          seg(AppTab.write, 'Write', Icons.edit_note_rounded),
-          seg(AppTab.notes, 'Notes', Icons.sticky_note_2_outlined),
+          seg(AppTab.write, 'Write', Icons.edit_outlined),
+          const SizedBox(width: 4),
+          seg(AppTab.notes, 'Notes', Icons.description_outlined),
         ],
       ),
     );
@@ -1286,118 +1255,89 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   // ---------------------------------------------------------------- pieces
 
-  Widget _brand(double logo, double size) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      ThinkletLogo(size: logo),
-      const SizedBox(width: 10),
-      Text(
-        'Thinklet',
-        style: grotesk(size: size, weight: FontWeight.w700, spacing: -0.3),
-      ),
-    ],
-  );
-
-  Widget _countBadge() => Pop(
-    key: ValueKey(_history.length),
-    child: Container(
-      constraints: const BoxConstraints(minWidth: 20),
-      height: 20,
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      decoration: BoxDecoration(
-        color: TC.accent,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Center(
-        widthFactor: 1,
-        child: Text(
-          '${_history.length}',
-          style: inter(size: 11, weight: FontWeight.w600, color: TC.bg),
-        ),
-      ),
+  Widget _signOutButton() => Tooltip(
+    message: 'Sign out',
+    child: RoundIconButton(
+      icon: Icons.logout_rounded,
+      label: 'Sign out',
+      onTap: _signOut,
+      color: TC.muted,
     ),
   );
 
-  Widget _signOutButton() => RoundIconButton(
-    icon: Icons.logout_rounded,
-    label: 'Sign out',
-    onTap: _signOut,
+  Widget _historyButton() => Tooltip(
+    message: 'History',
+    child: RoundIconButton(
+      icon: Icons.history_rounded,
+      label: 'Open history',
+      onTap: () => setState(() => _histOpen = true),
+      badge: _history.length,
+    ),
   );
 
+  /// Phone header: brand, then theme, history and sign out.
   Widget _mobileHeader() => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
       // Shrinks on very narrow phones instead of pushing the buttons off.
       Flexible(
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: _brand(38, 20),
+          child: const Brand(),
         ),
       ),
+      const Spacer(),
+      const ThemeToggle(),
       const SizedBox(width: 8),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.api != null) ...[
-            _tabSwitch(compact: true),
-            const SizedBox(width: 8),
-          ],
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              RoundIconButton(
-                icon: Icons.history_rounded,
-                label: 'Open history',
-                onTap: () => setState(() => _histOpen = true),
-              ),
-              if (_history.isNotEmpty)
-                Positioned(top: -4, right: -4, child: _countBadge()),
-            ],
-          ),
-          if (widget.onSignOut != null) ...[
-            const SizedBox(width: 8),
-            _signOutButton(),
-          ],
-        ],
-      ),
+      _historyButton(),
+      if (widget.onSignOut != null) ...[
+        const SizedBox(width: 8),
+        _signOutButton(),
+      ],
     ],
   );
 
+  /// Wide header: brand | Write/Notes | theme, History, sign out.
   Widget _webHeader() => Row(
     children: [
-      _brand(40, 22),
-      if (widget.api != null) ...[const SizedBox(width: 24), _tabSwitch()],
+      const Brand(web: true),
       const Spacer(),
-      if (widget.onSignOut != null) ...[
-        _signOutButton(),
-        const SizedBox(width: 10),
-      ],
+      if (widget.api != null) _tabSwitch(),
+      const Spacer(),
+      const ThemeToggle(),
+      const SizedBox(width: 8),
       Pressable(
         onTap: () => setState(() => _histOpen = true),
+        label: 'History',
         radius: 22,
         child: Container(
           height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: TC.surface,
+            color: TC.card,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: TC.borderStrong),
+            border: Border.all(color: TC.line, width: 1.5),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.history_rounded, size: 18, color: TC.text),
-              const SizedBox(width: 8),
-              Text('History', style: inter(weight: FontWeight.w500)),
-              if (_history.isNotEmpty) ...[
+          child: ExcludeSemantics(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.history_rounded, size: 17, color: TC.ink),
                 const SizedBox(width: 8),
-                _countBadge(),
+                Text('History', style: inter(weight: FontWeight.w500)),
+                if (_history.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  CountBadge(_history.length),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
+      if (widget.onSignOut != null) ...[
+        const SizedBox(width: 8),
+        _signOutButton(),
+      ],
     ],
   );
 
@@ -1406,18 +1346,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     child: Text.rich(
       TextSpan(
         children: [
-          TextSpan(text: web ? 'Write it your way. ' : 'Write it your way.\n'),
-          const TextSpan(
+          const TextSpan(text: 'Write it your way.\n'),
+          TextSpan(
             text: "We'll make it right.",
-            style: TextStyle(color: TC.accent),
+            style: TextStyle(color: TC.berry),
           ),
         ],
       ),
-      style: grotesk(
-        size: web ? (compact ? 34 : 44) : 28,
-        height: web ? 1.1 : 1.15,
-        spacing: web ? -1 : -0.6,
-      ),
+      style: grotesk(size: compact ? 32 : 40, height: 1.2, spacing: -0.5),
     ),
   );
 
@@ -1433,9 +1369,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             height: 52,
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: TC.surface,
+              color: TC.track,
               borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: TC.border),
             ),
             child: Stack(
               children: [
@@ -1443,15 +1378,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   alignment: translate
                       ? Alignment.centerRight
                       : Alignment.centerLeft,
-                  duration: const Duration(milliseconds: 450),
+                  duration: const Duration(milliseconds: 420),
                   curve: easeOutBack,
                   child: FractionallySizedBox(
                     widthFactor: 0.5,
                     heightFactor: 1,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: TC.accent,
+                        color: TC.card,
                         borderRadius: BorderRadius.circular(22),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x24141220),
+                            blurRadius: 3,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1463,6 +1405,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         'Correct',
                         Icons.check_rounded,
                         !translate,
+                        TC.mintD,
                         () => _setMode(Mode.correct),
                       ),
                     ),
@@ -1471,6 +1414,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         'Translate',
                         Icons.language_rounded,
                         translate,
+                        TC.peachD,
                         () => _setMode(Mode.translate),
                       ),
                     ),
@@ -1486,15 +1430,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           alignment: Alignment.topCenter,
           child: translate
               ? Padding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: 16),
                   child: Rise(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Translate to',
-                          style: inter(size: 13, color: TC.muted),
-                        ),
+                        Text('TRANSLATE TO', style: capsLabel()),
                         const SizedBox(height: 8),
                         _LangStrip(selected: _lang, onPick: _pickLang),
                       ],
@@ -1511,9 +1452,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     String label,
     IconData icon,
     bool selected,
+    Color iconColor,
     VoidCallback onTap,
   ) {
-    final color = selected ? TC.bg : TC.textSoft;
     return Semantics(
       selected: selected,
       child: Pressable(
@@ -1521,19 +1462,24 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         label: label,
         radius: 22,
         lift: false,
-        pressScale: 0.93,
+        pressScale: 0.95,
         child: SizedBox(
           height: 44,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: inter(weight: FontWeight.w600, color: color),
-              ),
-            ],
+          child: ExcludeSemantics(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 16, color: selected ? iconColor : TC.muted),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: inter(
+                    weight: FontWeight.w800,
+                    color: selected ? TC.ink : TC.muted,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1541,30 +1487,31 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   /// [fill]: the box takes all the height it is given (wide layout fitted
-  /// to the window) instead of a fixed text area height.
-  Widget _inputCard({required bool web, bool fill = false}) {
+  /// to the window); otherwise the text area is [height] tall.
+  Widget _inputCard({required bool web, bool fill = false, double? height}) {
     final checking = _phase == Phase.checking;
-    final pad = web ? 18.0 : 14.0;
+    final translate = _mode == Mode.translate;
+    final textStyle = inter(size: 16, height: 1.55);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
-        color: TC.surface,
-        borderRadius: BorderRadius.circular(web ? 22 : 20),
-        border: Border.all(color: checking ? TC.accent : TC.border),
+        color: TC.card,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: checking ? TC.berry : TC.line, width: 1.5),
       ),
       child: Stack(
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(pad, pad, pad, 10),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('YOUR LINE', style: capsLabel()),
-                SizedBox(height: web ? 10 : 8),
+                const SizedBox(height: 12),
                 _flexOrFixed(
                   fill: fill,
-                  height: web ? 220 : 132,
+                  height: height ?? (web ? 200 : 132),
                   child: CallbackShortcuts(
                     bindings: {
                       const SingleActivator(
@@ -1588,12 +1535,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                                                 'let go to send'
                                           : 'Listening… speak in $_speakIn')
                                     : 'Type, paste, or hold the mic to speak…',
-                                style: inter(
-                                  size: web ? 17 : 16,
-                                  height: web ? 1.6 : 1.5,
-                                  color: _listening
-                                      ? TC.accent
-                                      : TC.placeholder,
+                                style: textStyle.copyWith(
+                                  color: _listening ? TC.berry : TC.muted,
                                 ),
                               ),
                             ),
@@ -1604,25 +1547,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             key: ValueKey('input$_redrawEpoch'),
                             controller: _input,
                             // When revealing the caret, also bring the box's
-                            // footer (count + Clear) and a gap into view so it
-                            // doesn't butt against the pinned button bar.
+                            // footer (count + mic) and a gap into view so it
+                            // doesn't butt against the pinned buttons:
+                            // box height + footer (68) + gap (28), so it
+                            // holds wherever the caret is in the box.
                             scrollPadding: EdgeInsets.fromLTRB(
                               20,
                               20,
                               20,
-                              // box height (132) + footer (54) + gap (22),
-                              // so it holds wherever the caret is in the box
-                              web ? 20 : 208,
+                              web ? 20 : (height ?? 132) + 96,
                             ),
                             expands: true,
                             maxLines: null,
                             minLines: null,
                             textAlignVertical: TextAlignVertical.top,
-                            cursorColor: TC.accent,
-                            style: inter(
-                              size: web ? 17 : 16,
-                              height: web ? 1.6 : 1.5,
-                            ),
+                            cursorColor: TC.berry,
+                            style: textStyle,
                             decoration: const InputDecoration.collapsed(
                               hintText: null,
                             ),
@@ -1632,6 +1572,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -1639,36 +1580,41 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         '${_input.text.length} characters',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: inter(size: web ? 13 : 12, color: TC.muted),
+                        style: inter(size: 13, color: TC.muted),
                       ),
                     ),
-                    _speakInMenu(),
-                    const SizedBox(width: 4),
-                    _micButton(),
-                    const SizedBox(width: 4),
-                    Pressable(
-                      onTap: _clear,
-                      radius: 8,
-                      child: Container(
-                        height: 44,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        alignment: Alignment.center,
-                        child: Text(
-                          'Clear',
-                          style: inter(
-                            size: web ? 14 : 13,
-                            weight: FontWeight.w500,
-                            color: TC.muted,
+                    if (translate)
+                      _speakInMenu()
+                    else
+                      Pressable(
+                        onTap: _clear,
+                        label: 'Clear',
+                        radius: 22,
+                        lift: false,
+                        child: Container(
+                          height: 44,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          alignment: Alignment.center,
+                          child: ExcludeSemantics(
+                            child: Text(
+                              'Clear',
+                              style: inter(
+                                size: 14,
+                                weight: FontWeight.w500,
+                                color: TC.muted,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    const SizedBox(width: 6),
+                    _micButton(),
                   ],
                 ),
               ],
             ),
           ),
-          if (checking) ScanLine(top: web ? 44 : 36, travel: web ? 230 : 150),
+          if (checking) ScanLine(top: 44, travel: web ? 200 : 120),
         ],
       ),
     );
@@ -1680,7 +1626,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     required Widget child,
   }) => fill ? Expanded(child: child) : SizedBox(height: height, child: child);
 
-  /// Mic: tap to talk, tap again to stop. Pulses lime while listening.
+  /// Mic: hold to talk (or tap). Soft berry circle; pulses while listening.
   Widget _micButton() => Tooltip(
     message: _listening
         ? (_holdingMic ? 'Let go to send' : 'Tap to stop and send')
@@ -1704,17 +1650,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 opacity: _voiceStarting ? 0.5 : 1, // starting up
                 duration: const Duration(milliseconds: 150),
                 child: Container(
-                  width: 40,
-                  height: 40,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: TC.accentFaint,
-                    border: Border.all(color: TC.accent.withValues(alpha: 0.6)),
+                    color: TC.berryT,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.mic_none_rounded,
                     size: 20,
-                    color: TC.accent,
+                    color: TC.berryD,
                   ),
                 ),
               ),
@@ -1722,17 +1667,21 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
-  /// Which language you'll speak (short code, opens a list).
+  /// Which language you'll speak ("English ▾"), shown in Translate.
   Widget _speakInMenu() => PopupMenuButton<String>(
     tooltip: 'Language you speak',
     initialValue: _speakIn,
     enabled: !_listening,
-    color: TC.surface,
+    color: TC.card,
+    elevation: 12,
+    shadowColor: Colors.black26,
     position: PopupMenuPosition.under,
-    constraints: const BoxConstraints(minWidth: 180),
+    offset: const Offset(0, 6),
+    constraints: const BoxConstraints(minWidth: 190),
+    menuPadding: const EdgeInsets.symmetric(vertical: 6),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: TC.borderStrong),
+      side: BorderSide(color: TC.line, width: 1.5),
     ),
     onSelected: (l) => setState(() => _speakIn = l),
     itemBuilder: (_) => [
@@ -1744,7 +1693,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       for (final l in speechLanguages.keys)
         PopupMenuItem<String>(
           value: l,
-          height: 40,
+          height: 42,
           child: Row(
             children: [
               Expanded(
@@ -1752,28 +1701,35 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   l,
                   style: inter(
                     size: 14,
-                    weight: l == _speakIn ? FontWeight.w600 : FontWeight.w500,
-                    color: l == _speakIn ? TC.accent : TC.text,
+                    weight: l == _speakIn ? FontWeight.w800 : FontWeight.w500,
+                    color: l == _speakIn ? TC.berryD : TC.ink,
                   ),
                 ),
               ),
               if (l == _speakIn)
-                const Icon(Icons.check_rounded, size: 18, color: TC.accent),
+                Icon(Icons.check_rounded, size: 18, color: TC.berryD),
             ],
           ),
         ),
     ],
     child: Container(
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      alignment: Alignment.center,
+      height: 44,
+      padding: const EdgeInsets.only(left: 12, right: 8),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: TC.borderStrong),
+        color: TC.card,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: TC.line, width: 1.5),
       ),
-      child: Text(
-        speechLanguages[_speakIn]!.split('-').first.toUpperCase(),
-        style: inter(size: 12, weight: FontWeight.w600, color: TC.textSoft),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _speakIn,
+            style: inter(size: 13, weight: FontWeight.w500, color: TC.ink),
+          ),
+          const SizedBox(width: 2),
+          Icon(Icons.expand_more_rounded, size: 18, color: TC.muted),
+        ],
       ),
     ),
   );
@@ -1781,96 +1737,49 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _actionRow({required bool web}) {
     final checking = _phase == Phase.checking;
     final translate = _mode == Mode.translate;
-    final h = web ? 46.0 : 44.0; // 44 px is the smallest comfortable tap size
-    final fs = web ? 15.0 : 14.0;
-    final primary = Pressable(
+    final h = web ? 56.0 : 54.0;
+    final primary = PillButton(
+      label: checking
+          ? (translate ? 'Translating…' : 'Checking…')
+          : (translate ? 'Translate' : 'Correct'),
+      icon: translate ? Icons.language_rounded : Icons.check_rounded,
+      busy: checking,
       onTap: _run,
-      radius: 16,
-      child: Container(
-        height: h,
-        decoration: BoxDecoration(
-          color: TC.accent,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0xB3C6F24E),
-              offset: Offset(0, 8),
-              blurRadius: 24,
-              spreadRadius: -10,
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (checking)
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: TC.bg,
-                ),
-              )
-            else
-              Icon(
-                translate ? Icons.language_rounded : Icons.check_rounded,
-                size: 18,
-                color: TC.bg,
-              ),
-            const SizedBox(width: 8),
-            Text(
-              checking
-                  ? (translate ? 'Translating…' : 'Checking…')
-                  : (translate ? 'Translate' : 'Correct'),
-              style: inter(size: fs, weight: FontWeight.w600, color: TC.bg),
-            ),
-          ],
-        ),
-      ),
+      height: h,
     );
-    if (translate) return primary;
-    // Equal widths: Tone on the left, Correct on the right.
+    if (translate && web) return primary; // the hint panel has the tip
+    if (translate) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Tip: choose English and type one word to get its meaning.',
+            textAlign: TextAlign.center,
+            style: inter(size: 13, height: 1.4, color: TC.muted),
+          ),
+          const SizedBox(height: 12),
+          primary,
+        ],
+      );
+    }
+    // Tone on the left, Correct (a little wider) on the right.
     return Row(
       children: [
         Expanded(
+          flex: 10,
           child: Semantics(
             selected: _toneOpen,
-            child: Pressable(
+            child: PillButton(
+              label: 'Tone',
+              icon: Icons.auto_awesome_outlined,
+              style: PillStyle.outline,
               onTap: _openTone,
-              radius: 16,
-              child: Container(
-                height: h,
-                decoration: BoxDecoration(
-                  color: TC.purpleTint,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: TC.purple),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.auto_awesome_outlined,
-                      size: 18,
-                      color: TC.purpleSoft,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Tone',
-                      style: inter(
-                        size: fs,
-                        weight: FontWeight.w600,
-                        color: TC.purpleSoft,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              height: h,
             ),
           ),
         ),
-        SizedBox(width: web ? 12 : 10),
-        Expanded(child: primary),
+        const SizedBox(width: 10),
+        Expanded(flex: 13, child: primary),
       ],
     );
   }
@@ -1903,9 +1812,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       add(
         Rise(
           child: PanelCard(
-            padding: 20,
-            radius: 22,
-            borderColor: TC.borderStrong,
+            padding: const EdgeInsets.all(20),
             child: _tonePanel(web: true),
           ),
         ),
@@ -1920,23 +1827,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: TC.dangerTint,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: TC.danger),
+        color: TC.rose,
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 20,
-            color: TC.dangerSoft,
-          ),
+          Icon(Icons.error_outline_rounded, size: 20, color: TC.roseD),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               _error!,
-              style: inter(size: 14, height: 1.5, color: TC.dangerSoft),
+              style: inter(size: 14, height: 1.5, color: TC.roseD),
             ),
           ),
         ],
@@ -1949,88 +1851,80 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ? 'Pick a language and press Translate. Tip: choose English and type '
               'one word to get its meaning.'
         : 'Press Correct to fix the grammar, or Tone to rewrite it in the style you need.';
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const BobDots(),
-        const SizedBox(height: 14),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: web ? 300 : 260),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: inter(size: web ? 15 : 14, height: 1.5, color: TC.muted),
-          ),
-        ),
-      ],
-    );
-    if (!web) {
-      return Rise(
-        key: ValueKey('hint$_mode'),
-        delay: const Duration(milliseconds: 320),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 140),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          alignment: Alignment.center,
-          child: content,
-        ),
-      );
-    }
     return CustomPaint(
       painter: _DashedBorderPainter(),
       child: Container(
         constraints: const BoxConstraints(minHeight: 240),
         padding: const EdgeInsets.all(24),
         alignment: Alignment.center,
-        child: content,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BobDots(),
+            const SizedBox(height: 14),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: inter(size: 15, height: 1.5, color: TC.muted),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _status({required bool web}) {
-    final row = Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const PulseDot(),
-        const SizedBox(width: 12),
-        Text(
-          _mode == Mode.translate
-              ? 'Translating your sentence…'
-              : 'Reading your sentence…',
-          style: inter(size: web ? 15 : 14, color: TC.textSoft),
-        ),
-      ],
-    );
     return Rise(
       child: Semantics(
         liveRegion: true,
-        child: web
-            ? Container(
-                height: 120,
-                decoration: BoxDecoration(
-                  color: TC.surface,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: TC.border),
+        child: PanelCard(
+          padding: EdgeInsets.zero,
+          child: SizedBox(
+            height: 120,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const PulseDot(),
+                const SizedBox(width: 12),
+                Text(
+                  _mode == Mode.translate
+                      ? 'Translating your sentence…'
+                      : 'Reading your sentence…',
+                  style: inter(size: 15, color: TC.muted),
                 ),
-                child: row,
-              )
-            : SizedBox(height: 140, child: row),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 
+  /// Card header: CAPS LABEL, a pill, and "Save to notes" on the right.
+  Widget _cardHeader(String label, Widget pill, List<Widget> save) => Row(
+    children: [
+      Text(label, style: capsLabel()),
+      const SizedBox(width: 8),
+      pill,
+      ...save,
+    ],
+  );
+
   Widget _correctedCard({required bool web}) {
-    final style = inter(size: web ? 17 : 16, height: web ? 1.7 : 1.65);
-    final fx = style.copyWith(color: TC.accent);
+    final style = inter(size: web ? 17 : 16, height: 1.7);
+    final fx = style.copyWith(color: TC.mintD, fontWeight: FontWeight.w800);
     final spans = <InlineSpan>[];
     var k = 0;
 
     Widget chip(String t, int i) => Pop(
       delay: Duration(milliseconds: 150 + i * 90),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
         decoration: BoxDecoration(
-          color: TC.accentTint,
+          color: TC.mint,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(t, style: fx),
@@ -2068,192 +1962,188 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       }
     }
 
-    return Rise(
-      key: ValueKey('corr$_req'),
-      child: PanelCard(
-        padding: web ? 20 : 16,
-        radius: web ? 22 : 20,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Rise(
+          key: ValueKey('corr$_req'),
+          child: PanelCard(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('CORRECTED', style: capsLabel()),
-                const SizedBox(width: 8),
-                Pill(
-                  _fixes == 0
-                      ? 'Looks good'
-                      : (_fixes == 1 ? '1 fix' : '$_fixes fixes'),
-                ),
-                ..._saveButton(
-                  title: 'Correction',
-                  result: _corrected,
-                  source: 'correct',
-                ),
-              ],
-            ),
-            SizedBox(height: web ? 14 : 12),
-            SelectionArea(
-              child: Text.rich(
-                TextSpan(children: spans),
-                style: style,
-                semanticsLabel: _corrected,
-              ),
-            ),
-            SizedBox(height: web ? 14 : 12),
-            Row(
-              children: [
-                Expanded(
-                  child: CopyButton(
-                    label: 'Copy',
-                    copied: _copied['fix'] == true,
-                    onTap: () => _copy('fix', _corrected),
-                    color: TC.accent,
-                    tint: TC.accentFaint,
-                    idleText: TC.accent,
+                _cardHeader(
+                  'CORRECTED',
+                  Pill(
+                    _fixes == 0
+                        ? 'Looks good'
+                        : (_fixes == 1 ? '1 fix' : '$_fixes fixes'),
+                  ),
+                  _saveButton(
+                    title: 'Correction',
+                    result: _corrected,
+                    source: 'correct',
                   ),
                 ),
-                SizedBox(width: web ? 10 : 8),
-                Expanded(
-                  child: GhostButton(label: 'Apply to text', onTap: _applyFix),
+                const SizedBox(height: 12),
+                SelectionArea(
+                  child: Text.rich(
+                    TextSpan(children: spans),
+                    style: style,
+                    semanticsLabel: _corrected,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CopyButton(
+                        label: 'Copy',
+                        copied: _copied['fix'] == true,
+                        onTap: () => _copy('fix', _corrected),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GhostButton(
+                        label: 'Apply to text',
+                        onTap: _applyFix,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-            if (_suggestion.isNotEmpty) ...[
-              SizedBox(height: web ? 16 : 14),
-              _suggestionBox(web: web),
-            ],
-          ],
+          ),
         ),
-      ),
+        if (_suggestion.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Rise(
+            key: ValueKey('better$_req'),
+            delay: const Duration(milliseconds: 120),
+            child: _suggestionBox(web: web),
+          ),
+        ],
+      ],
     );
   }
 
   /// "Better way to say it": a more natural version than the plain fix,
-  /// with its own Copy and Use buttons.
-  Widget _suggestionBox({required bool web}) => Pop(
-    delay: const Duration(milliseconds: 250),
-    child: Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(web ? 16 : 14),
-      decoration: BoxDecoration(
-        color: TC.purpleTint,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: TC.purpleBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.auto_awesome_outlined,
-                size: 15,
-                color: TC.purple,
-              ),
-              const SizedBox(width: 6),
-              Text('BETTER WAY TO SAY IT', style: capsLabel(TC.purple)),
-            ],
+  /// on its own butter card with Use and Copy buttons.
+  Widget _suggestionBox({required bool web}) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: TC.butter,
+      borderRadius: BorderRadius.circular(22),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.auto_awesome_outlined, size: 15, color: TC.butterD),
+            const SizedBox(width: 6),
+            Text('BETTER WAY TO SAY IT', style: capsLabel(TC.butterD)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SelectionArea(
+          child: Text(
+            _suggestion,
+            style: inter(size: web ? 16 : 15, height: 1.6),
           ),
-          const SizedBox(height: 8),
-          SelectionArea(
-            child: Text(
-              _suggestion,
-              style: inter(size: web ? 17 : 16, height: web ? 1.7 : 1.6),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              flex: 14,
+              child: PillButton(
+                label: 'Use this version',
+                style: PillStyle.ink,
+                height: 46,
+                onTap: () => _input.text = _suggestion,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: CopyButton(
-                  label: 'Copy',
-                  copied: _copied['better'] == true,
-                  onTap: () => _copy('better', _suggestion),
-                  color: TC.purple,
-                  tint: TC.purpleTint,
-                  idleText: TC.purpleSoft,
-                  height: 42,
-                ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 10,
+              child: CopyButton(
+                label: 'Copy',
+                copied: _copied['better'] == true,
+                onTap: () => _copy('better', _suggestion),
+                height: 46,
+                plain: true,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Pressable(
-                  onTap: () => _input.text = _suggestion,
-                  label: 'Use this version',
-                  radius: 14,
-                  child: Container(
-                    height: 42,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: TC.purple,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      'Use this',
-                      style: inter(
-                        size: 14,
-                        weight: FontWeight.w600,
-                        color: TC.bg,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+            ),
+          ],
+        ),
+      ],
     ),
   );
 
-  /// "Save to notes" button for the top-right of a result card's header row
-  /// (pushed right by a Spacer). Nothing without a backend.
+  /// "Save to notes" for the right end of a result card's header. Nothing
+  /// without a backend.
   List<Widget> _saveButton({
     required String title,
     required String result,
     required String source,
   }) {
-    if (widget.api == null) return const [];
+    if (widget.api == null) return const [Spacer()];
     final key = _noteKey(source, _input.text.trim(), result);
     final state = _savedNotes[key]; // null: not saved, false: saving
     final saved = state == true;
     return [
-      const Spacer(),
-      Tooltip(
-        message: saved ? 'Saved to notes' : 'Save to notes',
-        child: Pressable(
-          onTap: state == null
-              ? () => _saveToNote(title: title, result: result, source: source)
-              : null,
-          label: saved ? 'Saved to notes' : 'Save to notes',
-          radius: 12,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: saved ? TC.accent : TC.accentFaint,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: TC.accent.withValues(alpha: 0.6)),
-            ),
-            child: Center(
-              child: state == false
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: TC.accent,
+      Expanded(
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Pressable(
+            onTap: state == null
+                ? () =>
+                      _saveToNote(title: title, result: result, source: source)
+                : null,
+            label: saved ? 'Saved to notes' : 'Save to notes',
+            radius: 22,
+            lift: false,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (state == false)
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: TC.berryD,
+                        ),
+                      )
+                    else
+                      Icon(
+                        saved ? Icons.bookmark_rounded : Icons.bookmark_outline,
+                        size: 16,
+                        color: TC.berryD,
                       ),
-                    )
-                  : Icon(
-                      saved
-                          ? Icons.bookmark_added_rounded
-                          : Icons.bookmark_add_outlined,
-                      size: 18,
-                      color: saved ? TC.bg : TC.accent,
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        saved ? 'Saved' : 'Save to notes',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: inter(
+                          size: 13,
+                          weight: FontWeight.w800,
+                          color: TC.berryD,
+                        ),
+                      ),
                     ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -2273,32 +2163,32 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     return Rise(
       key: ValueKey('tr$_req'),
       child: PanelCard(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Text(label, style: capsLabel()),
-                const SizedBox(width: 8),
-                Pill(
-                  english?.kind == 'explanation'
-                      ? 'Simple English'
-                      : _translatedLang,
-                ),
-                ..._saveButton(
-                  title: english?.kind == 'explanation'
-                      ? 'Meaning'
-                      : '$_translatedLang translation',
-                  result: _translation,
-                  source: 'translate',
-                ),
-              ],
+            _cardHeader(
+              label,
+              Pill(
+                english?.kind == 'explanation'
+                    ? 'Simple English'
+                    : _translatedLang,
+                color: TC.peach,
+                textColor: TC.peachD,
+              ),
+              _saveButton(
+                title: english?.kind == 'explanation'
+                    ? 'Meaning'
+                    : '$_translatedLang translation',
+                result: _translation,
+                source: 'translate',
+              ),
             ),
             const SizedBox(height: 12),
             Typewriter(
               text: english?.text ?? _translation,
-              style: inter(size: rtl ? 18 : 16, height: 1.7),
-              caretColor: TC.accent,
+              style: inter(size: rtl ? 18 : 17, height: 1.8),
+              caretColor: TC.berry,
               textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
               animate: typeOut,
             ),
@@ -2309,9 +2199,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   : 'Copy translation',
               copied: _copied['trans'] == true,
               onTap: () => _copy('trans', _translation),
-              color: TC.accent,
-              tint: TC.accentFaint,
-              idleText: TC.accent,
             ),
           ],
         ),
@@ -2329,37 +2216,30 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     return Rise(
       key: ValueKey('def$_req'),
       child: PanelCard(
-        padding: web ? 20 : 16,
-        radius: web ? 22 : 20,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
         child: SelectionArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Text('DEFINITION', style: capsLabel()),
-                  const SizedBox(width: 8),
-                  const Pill('Dictionary'),
-                  ..._saveButton(
-                    title: 'Definition: ${r.word}',
-                    result: r.toPlainText(),
-                    source: 'translate',
-                  ),
-                ],
+              _cardHeader(
+                'DEFINITION',
+                Pill('Dictionary', color: TC.peach, textColor: TC.peachD),
+                _saveButton(
+                  title: 'Definition: ${r.word}',
+                  result: r.toPlainText(),
+                  source: 'translate',
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.end,
                 spacing: 10,
                 runSpacing: 4,
                 children: [
-                  Text(
-                    r.word,
-                    style: grotesk(size: web ? 30 : 26, spacing: -0.5),
-                  ),
+                  Text(r.word, style: grotesk(size: 30, spacing: -0.5)),
                   if (r.phonetic.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
+                      padding: const EdgeInsets.only(bottom: 5),
                       child: Text(
                         r.phonetic,
                         style: inter(size: 15, color: TC.muted),
@@ -2369,62 +2249,38 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               ),
               if (r.text.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(
-                  r.text,
-                  style: inter(size: 15, height: 1.5, color: TC.textSoft),
-                ),
+                Text(r.text, style: inter(size: 15, height: 1.5)),
               ],
               for (final (i, m) in r.meanings.indexed) ...[
                 const SizedBox(height: 14),
                 Pop(
                   delay: Duration(milliseconds: 150 + i * 90),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: TC.purpleTint,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: TC.purpleBorder),
-                    ),
-                    child: Text(
-                      m.partOfSpeech,
-                      style: inter(
-                        size: 12,
-                        weight: FontWeight.w600,
-                        color: TC.purpleSoft,
-                      ),
+                  child: Text(
+                    m.partOfSpeech,
+                    style: inter(
+                      size: 12,
+                      weight: FontWeight.w800,
+                      color: TC.peachD,
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 Text(
-                  '${i + 1}. ${m.definition}',
-                  style: inter(size: web ? 17 : 16, height: 1.55),
+                  r.meanings.length > 1
+                      ? '${i + 1}. ${m.definition}'
+                      : m.definition,
+                  style: inter(size: 15, height: 1.55),
                 ),
                 if (m.example.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.only(left: 12),
-                    decoration: const BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: TC.borderStrong, width: 2),
-                      ),
-                    ),
-                    child: Text(
-                      '“${m.example}”',
-                      style: inter(
-                        size: 15,
-                        height: 1.5,
-                        color: TC.muted,
-                      ).copyWith(fontStyle: FontStyle.italic),
-                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '“${m.example}”',
+                    style: inter(size: 14, height: 1.5, color: TC.muted),
                   ),
                 ],
               ],
               if (r.synonyms.isNotEmpty) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Text('SYNONYMS', style: capsLabel()),
                 const SizedBox(height: 8),
                 Wrap(
@@ -2432,38 +2288,19 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   runSpacing: 8,
                   children: [
                     for (final s in r.synonyms)
-                      Pressable(
+                      ChoiceChipButton(
+                        label: s,
+                        selected: false,
                         onTap: () => _lookUp(s),
-                        label: 'Define $s',
-                        radius: 18,
-                        lift: false,
-                        child: Container(
-                          height: 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: TC.borderStrong),
-                          ),
-                          child: Center(
-                            widthFactor: 1,
-                            child: Text(
-                              s,
-                              style: inter(size: 14, weight: FontWeight.w500),
-                            ),
-                          ),
-                        ),
                       ),
                   ],
                 ),
               ],
-              SizedBox(height: web ? 16 : 14),
+              const SizedBox(height: 14),
               CopyButton(
                 label: 'Copy definition',
                 copied: _copied['trans'] == true,
                 onTap: () => _copy('trans', r.toPlainText()),
-                color: TC.accent,
-                tint: TC.accentFaint,
-                idleText: TC.accent,
               ),
             ],
           ),
@@ -2480,49 +2317,49 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final result = _toneCache[key];
     final loading = _toneLoading.contains(key);
     final error = _toneErrors[key];
-    final fs = web ? 17.0 : 16.0;
 
     Widget preview;
     if (text.isEmpty) {
       preview = Text(
         'Write a line first, then pick a tone.',
-        style: inter(size: fs, height: 1.6, color: TC.muted),
+        style: inter(size: 16, height: 1.6, color: TC.muted),
       );
     } else if (_noKey) {
       preview = Text(
         _noKeyMessage,
-        style: inter(size: 14, height: 1.5, color: TC.dangerSoft),
+        style: inter(size: 14, height: 1.5, color: TC.roseD),
       );
     } else if (result != null) {
       preview = Typewriter(
         text: result,
-        style: inter(size: fs, height: 1.6),
-        caretColor: TC.purple,
+        style: inter(size: 16, height: 1.6),
+        caretColor: TC.butterD,
       );
     } else if (loading) {
       preview = Row(
         children: [
-          const PulseDot(color: TC.purple),
+          PulseDot(color: TC.butterD),
           const SizedBox(width: 12),
-          Text(
-            'Rewriting in a ${_tone.toLowerCase()} tone…',
-            style: inter(size: 14, color: TC.textSoft),
+          Flexible(
+            child: Text(
+              'Rewriting in a ${_tone.toLowerCase()} tone…',
+              style: inter(size: 14, color: TC.muted),
+            ),
           ),
         ],
       );
     } else if (error != null) {
       preview = Text(
         '$error Tap a tone to try again.',
-        style: inter(size: 14, height: 1.5, color: TC.dangerSoft),
+        style: inter(size: 14, height: 1.5, color: TC.roseD),
       );
     } else {
       preview = Text(
         'Pick a tone to rewrite your line.',
-        style: inter(size: fs, height: 1.6, color: TC.muted),
+        style: inter(size: 16, height: 1.6, color: TC.muted),
       );
     }
 
-    final h = web ? 50.0 : 54.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2531,16 +2368,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Flexible(
-              child: Text(
-                'How should it sound?',
-                style: grotesk(size: 20, spacing: -0.3),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'How should it sound?',
+                  style: grotesk(size: 20, spacing: -0.3),
+                ),
               ),
             ),
             RoundIconButton(
               icon: Icons.close_rounded,
               label: 'Close tone suggestions',
               onTap: _closeTone,
-              filled: false,
             ),
           ],
         ),
@@ -2554,27 +2393,25 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 label: t.name,
                 selected: t.name == _tone,
                 onTap: () => _pickTone(t.name),
-                activeColor: TC.purple,
-                idleText: TC.purpleSoft,
-                idleBorder: TC.purpleBorder,
+                activeColor: TC.butter,
+                activeText: TC.butterD,
               ),
           ],
         ),
         const SizedBox(height: 16),
         Container(
-          constraints: BoxConstraints(minHeight: web ? 132 : 168),
-          padding: EdgeInsets.all(web ? 16 : 14),
+          constraints: BoxConstraints(minHeight: web ? 132 : 150),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: TC.bg,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: TC.border),
+            borderRadius: BorderRadius.circular(18),
           ),
           child: Semantics(
             liveRegion: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_tone.toUpperCase(), style: capsLabel(TC.purple)),
+                Text(_tone.toUpperCase(), style: capsLabel(TC.butterD)),
                 const SizedBox(height: 8),
                 preview,
               ],
@@ -2585,43 +2422,28 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         Row(
           children: [
             Expanded(
-              flex: 2,
-              child: CopyButton(
-                label: 'Copy',
-                copied: _copied['tone'] == true,
-                onTap: () => _copy('tone', result ?? ''),
-                color: TC.purple,
-                tint: TC.purpleTint,
-                idleText: TC.purpleSoft,
-                height: h,
-                enabled: result != null,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 3,
+              flex: 10,
               child: Opacity(
                 opacity: result != null ? 1 : .45,
-                child: Pressable(
-                  onTap: result != null ? _useTone : null,
-                  radius: 16,
-                  child: Container(
-                    height: h,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: TC.purple,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(
-                      'Use this version',
-                      style: inter(
-                        size: 15,
-                        weight: FontWeight.w600,
-                        color: TC.bg,
-                      ),
-                    ),
-                  ),
+                child: PillButton(
+                  label: _copied['tone'] == true ? 'Copied' : 'Copy',
+                  icon: _copied['tone'] == true
+                      ? Icons.check_rounded
+                      : Icons.copy_rounded,
+                  style: PillStyle.outline,
+                  height: 52,
+                  onTap: result != null ? () => _copy('tone', result) : null,
                 ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 16,
+              child: PillButton(
+                label: 'Use this version',
+                height: 52,
+                enabled: result != null,
+                onTap: _useTone,
               ),
             ),
           ],
@@ -2642,7 +2464,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             label: 'Close tone suggestions',
             child: GestureDetector(
               onTap: _closeTone,
-              child: const ColoredBox(color: TC.backdrop),
+              child: ColoredBox(color: TC.backdrop),
             ),
           ),
         ),
@@ -2667,17 +2489,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   maxHeight: c.maxHeight * 0.88,
                 ),
                 child: Container(
-                  decoration: const BoxDecoration(
-                    color: TC.surface,
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(28),
+                  decoration: BoxDecoration(
+                    color: TC.card,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(30),
                     ),
-                    border: Border(top: BorderSide(color: TC.borderStrong)),
                   ),
                   child: SafeArea(
                     top: false,
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 22),
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2687,7 +2508,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               width: 40,
                               height: 4,
                               decoration: BoxDecoration(
-                                color: TC.borderStrong,
+                                color: TC.line,
                                 borderRadius: BorderRadius.circular(2),
                               ),
                             ),
@@ -2709,75 +2530,76 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   // --------------------------------------------------------------- history
 
+  /// History pill colours: tone rewrites butter, corrections mint, the rest
+  /// (translations, definitions, meanings) peach.
+  (Color, Color) _kindColors(String kind) {
+    if (tones.any((t) => t.name == kind)) return (TC.butter, TC.butterD);
+    if (kind == 'Corrected') return (TC.mint, TC.mintD);
+    return (TC.peach, TC.peachD);
+  }
+
   Widget _historyPanel({required bool web}) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
+          Row(
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RoundIconButton(
-                    icon: web
-                        ? Icons.close_rounded
-                        : Icons.arrow_back_ios_new_rounded,
-                    label: web ? 'Close history' : 'Back',
-                    onTap: () => setState(() => _histOpen = false),
+              RoundIconButton(
+                icon: web ? Icons.close_rounded : Icons.chevron_left_rounded,
+                label: web ? 'Close history' : 'Back',
+                onTap: () => setState(() => _histOpen = false),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'History',
+                    style: grotesk(size: 22, spacing: -0.4),
                   ),
-                  const SizedBox(width: 10),
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      'History',
-                      style: grotesk(size: 22, spacing: -0.4),
-                    ),
-                  ),
-                ],
+                ),
               ),
               if (_history.isNotEmpty)
                 Pressable(
                   onTap: () =>
                       _removeHistory(_history.map((h) => h.id).toList()),
+                  label: 'Delete all',
                   radius: 22,
                   child: Container(
                     height: 44,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
-                      color: TC.dangerTint,
+                      color: TC.rose,
                       borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: TC.danger),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 16,
-                          color: TC.dangerSoft,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Delete all',
-                          style: inter(
-                            size: 13,
-                            weight: FontWeight.w600,
-                            color: TC.dangerSoft,
+                    child: ExcludeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.delete_outline_rounded,
+                            size: 15,
+                            color: TC.roseD,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Text(
+                            'Delete all',
+                            style: inter(
+                              size: 13,
+                              weight: FontWeight.w800,
+                              color: TC.roseD,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           Expanded(
             child: _history.isEmpty
                 ? Column(
@@ -2788,12 +2610,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         height: 72,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(color: TC.borderStrong),
+                          color: TC.berryT,
                         ),
-                        child: const Icon(
-                          Icons.schedule_rounded,
-                          size: 28,
-                          color: TC.muted,
+                        child: Icon(
+                          Icons.history_rounded,
+                          size: 30,
+                          color: TC.berryD,
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -2818,8 +2640,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _historyTile(HistoryEntry h) {
     final gone = _removing.contains(h.id);
-    final isTone = tones.any((t) => t.name == h.kind);
-    final kindColor = isTone ? TC.purple : TC.accent;
+    final (bg, fg) = _kindColors(h.kind);
     return AnimatedOpacity(
       key: ValueKey(h.id),
       opacity: gone ? 0 : 1,
@@ -2836,11 +2657,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Rise(
                     child: Container(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                      padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
                       decoration: BoxDecoration(
-                        color: TC.surface,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: TC.border),
+                        color: TC.card,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: TC.line, width: 1.5),
                       ),
                       child: Row(
                         children: [
@@ -2853,22 +2674,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               pressScale: 0.98,
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
+                                  vertical: 10,
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
                                       children: [
-                                        Text(
-                                          h.kind.toUpperCase(),
-                                          style: inter(
-                                            size: 11,
-                                            weight: FontWeight.w600,
-                                            spacing: 0.6,
-                                            color: kindColor,
-                                          ),
-                                        ),
+                                        Pill(h.kind, color: bg, textColor: fg),
                                         const SizedBox(width: 8),
                                         Text(
                                           _when(h.at),
@@ -2889,7 +2702,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                                         textDirection: _isRtl(h.kind)
                                             ? TextDirection.rtl
                                             : null,
-                                        style: inter(size: 15, height: 1.45),
+                                        style: inter(size: 15, height: 1.5),
                                       ),
                                     ),
                                     const SizedBox(height: 6),
@@ -2897,11 +2710,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                                       'From: ${h.before}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: inter(
-                                        size: 13,
-                                        height: 1.4,
-                                        color: TC.muted,
-                                      ),
+                                      style: inter(size: 13, color: TC.muted),
                                     ),
                                   ],
                                 ),
@@ -2915,7 +2724,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             onTap: () => _removeHistory([h.id]),
                             filled: false,
                             border: false,
-                            color: TC.dangerSoft,
+                            color: TC.roseD,
                           ),
                         ],
                       ),
@@ -2967,7 +2776,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             label: 'Close history',
             child: GestureDetector(
               onTap: () => setState(() => _histOpen = false),
-              child: const ColoredBox(color: TC.backdrop),
+              child: ColoredBox(color: TC.backdrop),
             ),
           ),
         ),
@@ -2977,7 +2786,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       top: 0,
       bottom: 0,
       right: 0,
-      width: math.min(420, c.maxWidth),
+      width: math.min(440, c.maxWidth),
       child: IgnorePointer(
         ignoring: !_histOpen,
         child: ExcludeFocus(
@@ -2989,9 +2798,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               duration: const Duration(milliseconds: 500),
               curve: easeOutSoft,
               child: Container(
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: TC.bg,
-                  border: Border(left: BorderSide(color: TC.borderStrong)),
+                  border: Border(left: BorderSide(color: TC.line, width: 1.5)),
                 ),
                 child: _historyPanel(web: true),
               ),
@@ -3003,7 +2812,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   ];
 }
 
-/// Mic while listening: lime circle with a ring that keeps pulsing out.
+/// Mic while listening: berry circle with a ring that keeps pulsing out.
 class _MicPulse extends StatefulWidget {
   const _MicPulse();
 
@@ -3026,8 +2835,8 @@ class _MicPulseState extends State<_MicPulse>
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     child: AnimatedBuilder(
       animation: _c,
       builder: (context, child) => Stack(
@@ -3040,7 +2849,7 @@ class _MicPulseState extends State<_MicPulse>
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: TC.accent.withValues(alpha: 0.35 * (1 - _c.value)),
+                  color: TC.berry.withValues(alpha: 0.35 * (1 - _c.value)),
                 ),
               ),
             ),
@@ -3049,11 +2858,8 @@ class _MicPulseState extends State<_MicPulse>
         ],
       ),
       child: Container(
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-          color: TC.accent,
-        ),
-        child: const Icon(Icons.stop_rounded, size: 20, color: TC.bg),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: TC.berry),
+        child: Icon(Icons.stop_rounded, size: 20, color: TC.onBerry),
       ),
     ),
   );
@@ -3156,9 +2962,8 @@ class _LangStripState extends State<_LangStrip> {
               label: l.name,
               selected: l.name == widget.selected,
               onTap: () => widget.onPick(l.name),
-              activeColor: TC.accent,
-              idleText: TC.text,
-              idleBorder: TC.borderStrong,
+              activeColor: TC.peach,
+              activeText: TC.peachD,
             );
           },
         ),
@@ -3413,9 +3218,9 @@ class _DashedBorderPainter extends CustomPainter {
     );
     final path = Path()..addRRect(rrect.deflate(0.5));
     final paint = Paint()
-      ..color = TC.borderStrong
+      ..color = TC.veil2
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
+      ..strokeWidth = 1.5;
     for (final metric in path.computeMetrics()) {
       var d = 0.0;
       while (d < metric.length) {

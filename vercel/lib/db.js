@@ -15,6 +15,7 @@ export const NOTE_FIELDS = [
   'checklist',
   'source',
   'source_key',
+  'folder_id',
 ];
 
 export const TRASH_DAYS = 30;
@@ -35,6 +36,11 @@ export function setRepo(r) {
 }
 
 const SCHEMA = [
+  `create table if not exists folders (
+     id uuid primary key default gen_random_uuid(),
+     name text not null,
+     created_at timestamptz not null default now())`,
+  `create unique index if not exists folders_name on folders (lower(name))`,
   `create table if not exists history (
      id uuid primary key default gen_random_uuid(),
      kind text not null,
@@ -56,6 +62,10 @@ const SCHEMA = [
      updated_at timestamptz not null default now(),
      deleted_at timestamptz)`,
   `create index if not exists notes_updated on notes (updated_at desc)`,
+  // Added later: a note's folder (none = null). Deleting a folder keeps its
+  // notes; they just leave the folder.
+  `alter table notes add column if not exists folder_id uuid
+     references folders(id) on delete set null`,
 ];
 
 /** Escape LIKE wildcards so a search for "50%" means the text "50%". */
@@ -91,7 +101,7 @@ function sqlRepo(sql) {
 
     clearHistory: () => q('delete from history'),
 
-    listNotes: ({ view, tag, q: text, sort }) => {
+    listNotes: ({ view, tag, folder, q: text, sort }) => {
       const where = {
         trash: 'deleted_at is not null',
         archive: 'deleted_at is null and archived',
@@ -103,6 +113,10 @@ function sqlRepo(sql) {
       if (tag) {
         params.push(tag);
         cond += ` and $${params.length} = any(tags)`;
+      }
+      if (folder) {
+        params.push(folder);
+        cond += ` and folder_id = $${params.length}`;
       }
       if (text) {
         params.push(likeText(text));
@@ -147,6 +161,25 @@ function sqlRepo(sql) {
     purgeNote: async (id) =>
       (await q('delete from notes where id = $1 and deleted_at is not null returning id', [id]))
         .length > 0,
+
+    listFolders: () =>
+      q(`select f.*, (select count(*)::int from notes n
+           where n.folder_id = f.id and n.deleted_at is null and not n.archived) as count
+         from folders f order by lower(f.name)`),
+
+    getFolder: async (id) => (await q('select * from folders where id = $1', [id]))[0] ?? null,
+
+    findFolderByName: async (name) =>
+      (await q('select * from folders where lower(name) = lower($1)', [name]))[0] ?? null,
+
+    createFolder: async (name) =>
+      (await q('insert into folders (name) values ($1) returning *', [name]))[0],
+
+    renameFolder: async (id, name) =>
+      (await q('update folders set name = $2 where id = $1 returning *', [id, name]))[0] ?? null,
+
+    deleteFolder: async (id) =>
+      (await q('delete from folders where id = $1 returning id', [id])).length > 0,
 
     purgeOldTrash: () =>
       q(`delete from notes where deleted_at < now() - interval '${TRASH_DAYS} days'`),

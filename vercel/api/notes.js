@@ -1,4 +1,4 @@
-// GET    /api/notes?view=all|pinned|archive|trash&tag=…&q=…&sort=edited|created
+// GET    /api/notes?view=all|pinned|archive|trash&tag=…&folder=<id>&q=…&sort=edited|created
 // POST   /api/notes {fields}              create (same source_key -> existing note)
 // POST   /api/notes?action=trash&id=…     move to trash
 // POST   /api/notes?action=restore&id=…   back out of trash
@@ -22,6 +22,9 @@ function fields(b) {
     checklist: bool(b.checklist, 'Checklist'),
     source: str(b.source, 'Source', 20),
     source_key: str(b.source_key, 'Source key', 100),
+    // null takes the note out of its folder.
+    folder_id:
+      b.folder_id === undefined ? undefined : b.folder_id === null ? null : id(b.folder_id),
   };
   if (f.color !== undefined && !COLORS.includes(f.color)) {
     throw new HttpError(400, 'Unknown colour.');
@@ -35,6 +38,14 @@ function fields(b) {
     }
     const tags = b.tags.map((t) => str(t, 'Tag', 30)?.trim().toLowerCase()).filter(Boolean);
     f.tags = [...new Set(tags)];
+  }
+  return f;
+}
+
+/** A folder_id must name a folder that exists. */
+async function checkFolder(repo, f) {
+  if (f.folder_id && !(await repo.getFolder(f.folder_id))) {
+    throw new HttpError(400, 'That folder no longer exists.');
   }
   return f;
 }
@@ -54,6 +65,7 @@ export default route({
     const notes = await repo.listNotes({
       view,
       tag: str(req.query?.tag, 'Tag', 30) || undefined,
+      folder: req.query?.folder ? id(req.query.folder) : undefined,
       q: str(req.query?.q, 'Search', 200)?.trim() || undefined,
       sort: req.query?.sort === 'created' ? 'created' : 'edited',
     });
@@ -68,7 +80,7 @@ export default route({
       return found(await repo.setTrashed(id(req.query?.id), action === 'trash'));
     }
     if (action) throw new HttpError(400, 'Unknown action.');
-    const f = fields(body(req));
+    const f = await checkFolder(repo, fields(body(req)));
     if (f.source_key) {
       const existing = await repo.findNoteBySourceKey(f.source_key);
       if (existing) return { note: existing, existing: true };
@@ -78,7 +90,9 @@ export default route({
 
   PATCH: async (req) => {
     requireAuth(req);
-    return found(await getRepo().updateNote(id(req.query?.id), fields(body(req))));
+    const repo = getRepo();
+    const f = await checkFolder(repo, fields(body(req)));
+    return found(await repo.updateNote(id(req.query?.id), f));
   },
 
   DELETE: async (req) => {

@@ -1,0 +1,48 @@
+// GET    /api/folders                 list, A-Z, each with its note count
+// POST   /api/folders {name}          create
+// PATCH  /api/folders?id=… {name}     rename
+// DELETE /api/folders?id=…            delete (its notes stay, outside any folder)
+import { requireAuth } from '../lib/auth.js';
+import { getRepo } from '../lib/db.js';
+import { HttpError, body, id, route, str } from '../lib/http.js';
+
+/** A trimmed, non-empty folder name that no other folder already has. */
+async function freeName(repo, raw, exceptId) {
+  const name = str(raw, 'Folder name', 40, { required: true }).trim().replace(/\s+/g, ' ');
+  if (!name) throw new HttpError(400, 'Give the folder a name.');
+  const taken = await repo.findFolderByName(name);
+  if (taken && taken.id !== exceptId) {
+    throw new HttpError(409, `You already have a folder called "${taken.name}".`);
+  }
+  return name;
+}
+
+export default route({
+  GET: async (req) => {
+    requireAuth(req);
+    return { folders: await getRepo().listFolders() };
+  },
+
+  POST: async (req) => {
+    requireAuth(req);
+    const repo = getRepo();
+    return { folder: await repo.createFolder(await freeName(repo, body(req).name)) };
+  },
+
+  PATCH: async (req) => {
+    requireAuth(req);
+    const repo = getRepo();
+    const folderId = id(req.query?.id);
+    const folder = await repo.renameFolder(folderId, await freeName(repo, body(req).name, folderId));
+    if (!folder) throw new HttpError(404, 'Folder not found.');
+    return { folder };
+  },
+
+  DELETE: async (req) => {
+    requireAuth(req);
+    if (!(await getRepo().deleteFolder(id(req.query?.id)))) {
+      throw new HttpError(404, 'Folder not found.');
+    }
+    return { ok: true };
+  },
+});

@@ -2,16 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// Label colours a note can have ('none' = no strip). Same names as the
-/// backend's COLORS list.
-const noteColors = <String, Color?>{
+/// Note colours (soft backgrounds for the card and editor; 'none' = plain
+/// card). Same names as the backend's COLORS list; shades follow the theme.
+Map<String, Color?> get noteColors => {
   'none': null,
-  'lime': TC.accent,
-  'purple': TC.purple,
-  'blue': Color(0xFF8AB4FF),
-  'orange': Color(0xFFFFB86B),
-  'pink': Color(0xFFFF8FC7),
-  'teal': Color(0xFF5EEAD4),
+  for (final name in const ['lime', 'purple', 'blue', 'orange', 'pink', 'teal'])
+    name: AppTheme.p.notes[name],
 };
 
 class Note {
@@ -25,6 +21,7 @@ class Note {
     this.archived = false,
     this.checklist = false,
     this.source,
+    this.folderId,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -40,6 +37,7 @@ class Note {
     archived: j['archived'] as bool? ?? false,
     checklist: j['checklist'] as bool? ?? false,
     source: j['source'] as String?,
+    folderId: j['folder_id'] as String?,
     createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
     updatedAt: DateTime.parse(j['updated_at'] as String).toLocal(),
     deletedAt: j['deleted_at'] == null
@@ -56,6 +54,7 @@ class Note {
   final bool archived;
   final bool checklist;
   final String? source; // 'correct' | 'translate' | null
+  final String? folderId; // null = not in a folder
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -80,6 +79,8 @@ class Note {
     DateTime? updatedAt,
     DateTime? deletedAt,
     bool clearDeleted = false,
+    String? folderId,
+    bool clearFolder = false,
   }) => Note(
     id: id,
     title: title ?? this.title,
@@ -90,10 +91,26 @@ class Note {
     archived: archived ?? this.archived,
     checklist: checklist ?? this.checklist,
     source: source,
+    folderId: clearFolder ? null : (folderId ?? this.folderId),
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: clearDeleted ? null : (deletedAt ?? this.deletedAt),
   );
+}
+
+/// A folder notes can be filed in. [count]: its notes (not archived/trashed).
+class Folder {
+  const Folder({required this.id, required this.name, this.count = 0});
+
+  factory Folder.fromJson(Map<String, dynamic> j) => Folder(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    count: (j['count'] as num?)?.toInt() ?? 0,
+  );
+
+  final String id;
+  final String name;
+  final int count;
 }
 
 /// One tick-box line of a checklist note. Stored in the body as plain text,

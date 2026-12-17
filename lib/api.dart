@@ -150,6 +150,7 @@ class ApiClient {
   Future<List<Note>> notes({
     String view = 'all',
     String? tag,
+    String? folder,
     String? search,
     String sort = 'edited',
   }) async {
@@ -160,6 +161,7 @@ class ApiClient {
         'view': view,
         'sort': sort,
         'tag': ?tag,
+        'folder': ?folder,
         if (search != null && search.trim().isNotEmpty) 'q': search.trim(),
       },
     );
@@ -202,6 +204,33 @@ class ApiClient {
 
   Future<void> deleteNoteForever(String id) =>
       _send('DELETE', 'notes', query: {'id': id});
+
+  // ------------------------------------------------------------- folders
+
+  Future<List<Folder>> folders() async {
+    final j = await _send('GET', 'folders');
+    return [
+      for (final f in j['folders'] as List)
+        Folder.fromJson(f as Map<String, dynamic>),
+    ];
+  }
+
+  Future<Folder> createFolder(String name) async => Folder.fromJson(
+    (await _send('POST', 'folders', body: {'name': name}))['folder'],
+  );
+
+  Future<Folder> renameFolder(String id, String name) async => Folder.fromJson(
+    (await _send(
+      'PATCH',
+      'folders',
+      query: {'id': id},
+      body: {'name': name},
+    ))['folder'],
+  );
+
+  /// Deletes the folder; its notes stay, outside any folder.
+  Future<void> deleteFolder(String id) =>
+      _send('DELETE', 'folders', query: {'id': id});
 }
 
 /// Remembers the sign-in on this device (web: localStorage).
