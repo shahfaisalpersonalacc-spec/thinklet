@@ -1357,8 +1357,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
   }
 
-  /// A post was added: notify about other people's new posts, unless the
-  /// user is already looking at the Home wall.
+  /// A post was added: notify about other people's new posts (even while
+  /// the Home wall is on screen).
   Future<void> _notifyNewPosts() async {
     final api = widget.api;
     final notifier = Notifier.instance;
@@ -1376,7 +1376,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       _seenPostsUntil = posts.first.at;
     }
     if (fresh.isEmpty || !mounted) return;
-    if (!notifier.pageHidden && _tab == AppTab.home) return; // already seen
     void open() {
       if (mounted) _setTab(AppTab.home);
     }

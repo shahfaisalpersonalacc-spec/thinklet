@@ -950,7 +950,7 @@ void main() {
     expect(find.text('Turn on notifications?'), findsNothing);
   });
 
-  testWidgets('new posts by others notify (not your own, not on Home)', (
+  testWidgets('new posts by others notify (not your own), on any tab', (
     tester,
   ) async {
     final notifier = FakeNotifier();
@@ -992,7 +992,7 @@ void main() {
     await settle(tester);
     expect(notifier.shown, ['sara posted on Thinklet | Try this: ls -la']);
 
-    // Looking at the Home wall (page visible): no notification.
+    // Looking at the Home wall: still notified.
     await tester.tap(find.bySemanticsLabel('Home'));
     await settle(tester);
     server.posts.add({
@@ -1005,9 +1005,8 @@ void main() {
     });
     home.handleLiveEvent('posts');
     await settle(tester);
-    expect(notifier.shown.length, 1);
-    // ...but a hidden page still gets one.
-    notifier.hidden = true;
+    expect(notifier.shown.last, 'ali posted on Thinklet | hi');
+    notifier.hidden = true; // another browser tab
     server.posts.add({
       'id': 'p5',
       'author': 'ali',
