@@ -86,29 +86,30 @@ void main() {
     expect(button.top - clear.bottom, greaterThanOrEqualTo(24));
   });
 
-  testWidgets('light by default; the moon switches to dark and is remembered', (
+  testWidgets('dark by default; the sun switches to light and is remembered', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    addTearDown(() => AppTheme.dark.value = false);
+    await AppTheme.load(); // nothing saved yet: dark
+    addTearDown(() => AppTheme.dark.value = true);
     await tester.pumpWidget(const ThinkletApp());
     await tester.pump(const Duration(seconds: 1));
     Color page() =>
         tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor!;
-    expect(page(), Palette.light.bg);
-
-    await tester.tap(find.byTooltip('Switch to dark mode'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(AppTheme.dark.value, isTrue);
     expect(page(), Palette.dark.bg);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('thinklet.theme'), 'dark');
 
-    // The sun switches back.
     await tester.tap(find.byTooltip('Switch to light mode'));
     await tester.pump(const Duration(milliseconds: 300));
+    expect(AppTheme.dark.value, isFalse);
     expect(page(), Palette.light.bg);
+    final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('thinklet.theme'), 'light');
+
+    // The moon switches back.
+    await tester.tap(find.byTooltip('Switch to dark mode'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(page(), Palette.dark.bg);
+    expect(prefs.getString('thinklet.theme'), 'dark');
   });
 
   testWidgets('wide window: the action button fits without scrolling', (

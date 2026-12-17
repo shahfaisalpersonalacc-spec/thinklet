@@ -34,10 +34,10 @@
   <title>Thinklet</title>
   <link rel="manifest" href="manifest.json">
   <style>
-    /* Light by default, like the app; dark if that was picked last time
+    /* Dark by default, like the app; light if that was picked last time
        (set by the script just below, before anything is drawn). */
-    :root { --page: #FAF8FF; --splash: #EFEBFF; }
-    :root.dark { --page: #17151F; --splash: #17151F; }
+    :root { --page: #17151F; --splash: #17151F; }
+    :root.light { --page: #FAF8FF; --splash: #EFEBFF; }
     body { margin: 0; background: var(--page); }
     /* Splash shown while Flutter loads; removed on its first frame. */
     #splash {
@@ -58,8 +58,8 @@
   <script>
     // The app saves the theme as localStorage['flutter.thinklet.theme'].
     try {
-      if (JSON.parse(localStorage.getItem('flutter.thinklet.theme')) === 'dark') {
-        document.documentElement.classList.add('dark');
+      if (JSON.parse(localStorage.getItem('flutter.thinklet.theme')) === 'light') {
+        document.documentElement.classList.add('light');
       }
     } catch (e) {}
   </script>

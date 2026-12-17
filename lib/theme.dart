@@ -106,10 +106,10 @@ class Palette {
   );
 }
 
-/// Light / dark switch for the whole app, remembered on this device. Light
-/// is the default, like the design.
+/// Light / dark switch for the whole app, remembered on this device. Dark
+/// is the default until the user picks light.
 class AppTheme {
-  static final dark = ValueNotifier<bool>(false);
+  static final dark = ValueNotifier<bool>(true);
   static Palette get p => dark.value ? Palette.dark : Palette.light;
 
   static const _key = 'thinklet.theme';
@@ -117,9 +117,9 @@ class AppTheme {
   static Future<void> load() async {
     try {
       final p = await SharedPreferences.getInstance();
-      dark.value = p.getString(_key) == 'dark';
+      dark.value = p.getString(_key) != 'light';
     } catch (_) {
-      // No storage (e.g. a private window): stay light.
+      // No storage (e.g. a private window): stay dark.
     }
   }
 
