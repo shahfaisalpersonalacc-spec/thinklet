@@ -1590,6 +1590,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         Semantics(
                           label: 'Your line',
                           child: TextField(
+                            magnifierConfiguration: webMagnifier,
                             key: ValueKey('input$_redrawEpoch'),
                             controller: _input,
                             focusNode: _inputFocus,
@@ -2025,6 +2026,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
                 const SizedBox(height: 12),
                 SelectionArea(
+                  magnifierConfiguration: webMagnifier,
                   child: Text.rich(
                     TextSpan(children: spans),
                     style: style,
@@ -2087,6 +2089,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
         const SizedBox(height: 10),
         SelectionArea(
+          magnifierConfiguration: webMagnifier,
           child: Text(
             _suggestion,
             style: inter(size: web ? 16 : 15, height: 1.6),
@@ -2256,6 +2259,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: PanelCard(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
         child: SelectionArea(
+          magnifierConfiguration: webMagnifier,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

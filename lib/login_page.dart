@@ -115,6 +115,7 @@ class _LoginPageState extends State<LoginPage> {
                           Semantics(
                             label: 'Username',
                             child: TextField(
+                              magnifierConfiguration: webMagnifier,
                               controller: _user,
                               autofillHints: const [AutofillHints.username],
                               textInputAction: TextInputAction.next,
@@ -129,6 +130,7 @@ class _LoginPageState extends State<LoginPage> {
                           Semantics(
                             label: 'Password',
                             child: TextField(
+                              magnifierConfiguration: webMagnifier,
                               controller: _pass,
                               focusNode: _passFocus,
                               obscureText: !_show,
