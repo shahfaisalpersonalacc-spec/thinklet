@@ -716,6 +716,39 @@ void main() {
     expect(server.notes.length, 1); // not saved twice
   });
 
+  testWidgets('a saved post with code opens formatted in Notes', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    server.posts.add({
+      'id': 'p8',
+      'author': 'sara',
+      'body': 'List files:\n\n```\nls -la\n```',
+      'created_at': '2026-12-01T09:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
+    await settle(tester);
+    await tester.pump(
+      const Duration(seconds: 5),
+    ); // 'Saved to Notes' message goes
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+    expect(find.textContaining('```'), findsNothing); // card hides fences
+    await tester.tap(find.text('Home post by sara'));
+    await settle(tester);
+    expect(find.text('List files:'), findsOneWidget);
+    expect(find.text('CODE'), findsOneWidget); // black code box
+    expect(find.text('ls -la'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Edit note text'));
+    await settle(tester);
+    expect(find.text('CODE'), findsNothing); // raw text to edit
+  });
+
   testWidgets('an empty new note is thrown away on close', (tester) async {
     await start(tester, signedIn: true);
     await tester.tap(find.bySemanticsLabel('Notes'));

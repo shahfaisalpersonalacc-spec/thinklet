@@ -1100,7 +1100,8 @@ class NotesPageState extends State<NotesPage> {
         ] else if (n.body.trim().isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
-            n.body,
+            // Hide ``` fence lines in the preview (saved Home posts).
+            n.body.replaceAll(RegExp(r'^```.*\n?', multiLine: true), ''),
             maxLines: grid ? 8 : 2,
             overflow: TextOverflow.ellipsis,
             style: inter(size: 14, height: 1.5),

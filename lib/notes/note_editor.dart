@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../post_body.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'note.dart';
@@ -58,6 +59,10 @@ class _NoteEditorState extends State<NoteEditor> {
   late final _title = TextEditingController(text: _note.title);
   late final _body = TextEditingController(text: _note.body);
   final _tagInput = TextEditingController();
+
+  /// Notes with ``` code (e.g. saved Home posts) open formatted: text, then
+  /// code boxes with Copy. Edit switches to the raw text.
+  late bool _formatted = _note.body.contains('```');
 
   // Checklist mode: one controller + focus per line.
   final _items = <ChecklistItem>[];
@@ -676,7 +681,63 @@ class _NoteEditorState extends State<NoteEditor> {
       ),
   ];
 
-  Widget _plainBody({required bool web}) => TextField(
+  Widget _plainBody({required bool web}) {
+    final hasCode = _body.text.contains('```');
+    if (!hasCode) return _bodyField(web: web);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: _modeButton(
+            _formatted ? 'Edit' : 'Done',
+            _formatted ? Icons.edit_outlined : Icons.check_rounded,
+            () => setState(() => _formatted = !_formatted),
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (_formatted)
+          PostBody(_body.text, collapsedLines: 1 << 30)
+        else
+          _bodyField(web: web),
+      ],
+    );
+  }
+
+  Widget _modeButton(String label, IconData icon, VoidCallback onTap) =>
+      Pressable(
+        onTap: onTap,
+        label: label == 'Edit' ? 'Edit note text' : 'Show formatted',
+        radius: 16,
+        lift: false,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: TC.line, width: 1.5),
+          ),
+          child: ExcludeSemantics(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: TC.muted),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: inter(
+                    size: 13,
+                    weight: FontWeight.w800,
+                    color: TC.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _bodyField({required bool web}) => TextField(
     controller: _body,
     onChanged: (v) => _change({'body': v}),
     maxLines: null,

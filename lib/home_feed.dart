@@ -247,48 +247,52 @@ class HomeFeedState extends State<HomeFeed> {
     return RefreshIndicator(
       color: TC.berry,
       onRefresh: _load,
-      child: ListView(
-        controller: _scroll,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          Rise(child: _composer()),
-          const SizedBox(height: 18),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: PulseDot()),
-            )
-          else if (_error != null && _posts.isEmpty)
-            _message(_error!, color: TC.roseD, retry: true)
-          else if (_posts.isEmpty)
-            _message('No posts yet. Be the first to share something.')
-          else ...[
-            for (final (i, p) in _posts.indexed)
-              Padding(
-                key: ValueKey(p.id),
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Rise(
-                  delay: Duration(milliseconds: 30 * (i < 6 ? i : 6)),
-                  child: _postCard(p),
-                ),
-              ),
-            if (_more || _loadingMore)
+      // No scrollbar on the wall (scrolling still works).
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: ListView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            Rise(child: _composer()),
+            const SizedBox(height: 18),
+            if (_loading)
               const Padding(
-                padding: EdgeInsets.all(20),
+                padding: EdgeInsets.all(40),
                 child: Center(child: PulseDot()),
               )
-            else
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'That\'s everything from the last 30 days.',
-                  textAlign: TextAlign.center,
-                  style: inter(size: 13, color: TC.muted),
+            else if (_error != null && _posts.isEmpty)
+              _message(_error!, color: TC.roseD, retry: true)
+            else if (_posts.isEmpty)
+              _message('No posts yet. Be the first to share something.')
+            else ...[
+              for (final (i, p) in _posts.indexed)
+                Padding(
+                  key: ValueKey(p.id),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Rise(
+                    delay: Duration(milliseconds: 30 * (i < 6 ? i : 6)),
+                    child: _postCard(p),
+                  ),
                 ),
-              ),
+              if (_more || _loadingMore)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(child: PulseDot()),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'That\'s everything from the last 30 days.',
+                    textAlign: TextAlign.center,
+                    style: inter(size: 13, color: TC.muted),
+                  ),
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -477,17 +481,26 @@ class HomeFeedState extends State<HomeFeed> {
                 ),
               ),
               const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  p.mine ? '${p.author} (you)' : p.author,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: inter(size: 14, weight: FontWeight.w800),
+              // Name + time take the free space, so Save sits at the far right.
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        p.mine ? '${p.author} (you)' : p.author,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: inter(size: 14, weight: FontWeight.w800),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '· ${ago(p.at)}',
+                      style: inter(size: 12, color: TC.muted),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Text('· ${ago(p.at)}', style: inter(size: 12, color: TC.muted)),
-              const Spacer(),
               // Save to notes sits top right, beside the name.
               _action(
                 _saved.contains(p.id)
