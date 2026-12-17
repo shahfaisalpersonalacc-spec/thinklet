@@ -21,6 +21,7 @@ const routes = {
   history: (await import('./api/history.js')).default,
   notes: (await import('./api/notes.js')).default,
   folders: (await import('./api/folders.js')).default,
+  realtime: (await import('./api/realtime.js')).default,
 };
 
 createServer(async (req, res) => {

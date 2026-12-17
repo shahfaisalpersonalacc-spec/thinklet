@@ -5,6 +5,7 @@
 import { requireAuth } from '../lib/auth.js';
 import { getRepo } from '../lib/db.js';
 import { HttpError, body, id, route, str } from '../lib/http.js';
+import { announcing } from '../lib/realtime.js';
 
 /** A trimmed, non-empty folder name that no other folder already has. */
 async function freeName(repo, raw, exceptId) {
@@ -17,7 +18,8 @@ async function freeName(repo, raw, exceptId) {
   return name;
 }
 
-export default route({
+// Changes are announced live ("notes") to the user's other open apps.
+export default route(announcing('notes', {
   GET: async (req) => {
     requireAuth(req);
     return { folders: await getRepo().listFolders() };
@@ -45,4 +47,4 @@ export default route({
     }
     return { ok: true };
   },
-});
+}));

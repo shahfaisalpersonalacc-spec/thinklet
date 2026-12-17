@@ -7,6 +7,7 @@
 import { requireAuth } from '../lib/auth.js';
 import { getRepo } from '../lib/db.js';
 import { HttpError, body, bool, id, route, str } from '../lib/http.js';
+import { announcing } from '../lib/realtime.js';
 
 export const COLORS = [
   'none', 'lime', 'mint', 'teal', 'blue', 'indigo', 'purple',
@@ -58,7 +59,8 @@ function found(note) {
   return { note };
 }
 
-export default route({
+// Changes are announced live ("notes") to the user's other open apps.
+export default route(announcing('notes', {
   GET: async (req) => {
     requireAuth(req);
     const repo = getRepo();
@@ -105,4 +107,4 @@ export default route({
     }
     return { ok: true };
   },
-});
+}));

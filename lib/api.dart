@@ -72,6 +72,8 @@ class ApiClient {
     final req = http.Request(method, _uri(path, query));
     req.headers['content-type'] = 'application/json';
     if (token != null) req.headers['authorization'] = 'Bearer $token';
+    // Our live-sync socket: the server won't echo our own changes back.
+    if (socketId != null) req.headers['x-socket-id'] = socketId!;
     if (body != null) req.body = jsonEncode(body);
     final http.Response res;
     try {
@@ -115,6 +117,32 @@ class ApiClient {
       expiresAt: DateTime.fromMillisecondsSinceEpoch(j['expiresAt'] as int),
     );
   }
+
+  // ----------------------------------------------------------- live sync
+
+  /// The live-sync socket of this app, once connected (see LiveSync).
+  String? socketId;
+
+  /// How to open the live-sync socket; null when the server has none.
+  Future<({String key, String cluster, String channel})?>
+  realtimeConfig() async {
+    final j = await _send('GET', 'realtime');
+    if (j['enabled'] != true) return null;
+    return (
+      key: j['key'] as String,
+      cluster: j['cluster'] as String,
+      channel: j['channel'] as String,
+    );
+  }
+
+  /// Permission for [socketId] to join the private [channel].
+  Future<String> realtimeAuth(String socketId, String channel) async =>
+      (await _send(
+            'POST',
+            'realtime',
+            body: {'socket_id': socketId, 'channel_name': channel},
+          ))['auth']
+          as String;
 
   // ------------------------------------------------------------- history
 

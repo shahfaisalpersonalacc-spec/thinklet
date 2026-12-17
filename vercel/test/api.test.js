@@ -252,3 +252,66 @@ test('CORS: local dev origins allowed, others not', async () => {
   const bad = await call(notes, { method: 'OPTIONS', headers: { origin: 'https://evil.example' } });
   assert.equal(bad.headers['access-control-allow-origin'], undefined);
 });
+
+// ------------------------------------------------------------- live sync
+
+const realtime = (await import('../api/realtime.js')).default;
+const rt = await import('../lib/realtime.js');
+// Pusher's own worked examples (docs: auth-signatures, rest-api).
+const docKeys = { appId: '3', key: '278d425bdf160c739803', secret: '7ad3773142a6692b25b8' };
+
+test('realtime: signatures match Pusher worked examples', () => {
+  assert.equal(
+    rt.channelAuth('1234.1234', 'private-foobar', docKeys),
+    '278d425bdf160c739803:58df8b0c36d6982b82c3ecf6b4662e34fe8c25bba48f5369f135bf843651c3a4',
+  );
+  const q = rt.signedEventsQuery(
+    '{"name":"foo","channels":["project-3"],"data":"{\\"some\\":\\"data\\"}"}',
+    1353088179,
+    docKeys,
+  );
+  assert.match(q, /body_md5=ec365a775a4cd0599faeb73354201b6f/);
+  assert.match(q, /auth_signature=da454824c97ba181a32ccc17a72625ba02771f50b50e1e7430e47a1f3f457e6c$/);
+});
+
+test('realtime: off without keys; with keys gives config and channel auth', async () => {
+  const t = token();
+  assert.deepEqual((await call(realtime, { token: t })).body, { enabled: false });
+  Object.assign(process.env, { PUSHER_APP_ID: '3', PUSHER_KEY: docKeys.key, PUSHER_SECRET: docKeys.secret, PUSHER_CLUSTER: 'ap2' });
+  try {
+    const cfg = (await call(realtime, { token: t })).body;
+    assert.deepEqual(cfg, { enabled: true, key: docKeys.key, cluster: 'ap2', channel: 'private-thinklet' });
+    assert.equal(JSON.stringify(cfg).includes(docKeys.secret), false); // never the secret
+    const ok = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: 'private-thinklet' } });
+    assert.equal(ok.body.auth, rt.channelAuth('1234.1234', 'private-thinklet', docKeys));
+    const other = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: 'private-other' } });
+    assert.equal(other.status, 403);
+    assert.equal((await call(realtime, { method: 'POST', body: { socket_id: '1.1', channel_name: 'private-thinklet' } })).status, 401);
+  } finally {
+    for (const k of ['PUSHER_APP_ID', 'PUSHER_KEY', 'PUSHER_SECRET', 'PUSHER_CLUSTER']) delete process.env[k];
+  }
+});
+
+test('realtime: saving a note announces it, minus the app that saved', async () => {
+  Object.assign(process.env, { PUSHER_APP_ID: '3', PUSHER_KEY: docKeys.key, PUSHER_SECRET: docKeys.secret, PUSHER_CLUSTER: 'ap2' });
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return new Response('{}');
+  };
+  try {
+    const t = token();
+    await call(notes, { method: 'POST', token: t, body: { title: 'Hi' }, headers: { 'x-socket-id': '55.66' } });
+    await call(notes, { token: t }); // reading announces nothing
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].url, /^https:\/\/api-ap2\.pusher\.com\/apps\/3\/events\?auth_key=/);
+    assert.deepEqual(sent[0].body, { name: 'notes', channels: ['private-thinklet'], data: '{}', socket_id: '55.66' });
+    await call(history, { method: 'POST', token: t, body: { kind: 'Corrected', before: 'a', after: 'b' } });
+    assert.equal(sent[1].body.name, 'history');
+    assert.equal(sent[1].body.socket_id, undefined); // no socket: tell everyone
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const k of ['PUSHER_APP_ID', 'PUSHER_KEY', 'PUSHER_SECRET', 'PUSHER_CLUSTER']) delete process.env[k];
+  }
+});

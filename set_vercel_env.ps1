@@ -3,6 +3,7 @@
 #
 # - Needs APP_USERNAME and APP_PASSWORD in .env.
 # - Adds a random AUTH_SECRET to .env if it has none.
+# - Also copies PUSHER_APP_ID/KEY/SECRET/CLUSTER (live sync) if set.
 # - Never prints the values. Then redeploy (push) so they take effect.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -34,7 +35,10 @@ if (-not $vals['AUTH_SECRET']) {
 }
 
 Set-Location (Join-Path $PSScriptRoot 'vercel')
-foreach ($name in 'APP_USERNAME', 'APP_PASSWORD', 'AUTH_SECRET') {
+# Live sync (Pusher) is optional: copied only when set in .env.
+$names = @('APP_USERNAME', 'APP_PASSWORD', 'AUTH_SECRET')
+$names += @('PUSHER_APP_ID', 'PUSHER_KEY', 'PUSHER_SECRET', 'PUSHER_CLUSTER') | Where-Object { $vals[$_] }
+foreach ($name in $names) {
   # Replace any old value, then add the new one (read from stdin, not shown).
   npx --yes vercel@latest env rm $name production --yes *> $null
   $vals[$name] | npx --yes vercel@latest env add $name production *> $null

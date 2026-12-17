@@ -148,12 +148,24 @@ class NotesPageState extends State<NotesPage> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _liveDebounce?.cancel();
     _search.dispose();
     super.dispose();
   }
 
   /// Reloads the list (e.g. after a note was saved from Write).
   void refresh() => _load();
+
+  Timer? _liveDebounce;
+
+  /// Live sync: notes or folders changed elsewhere. A burst of changes
+  /// (e.g. typing on another device) becomes one reload.
+  void liveRefresh() {
+    _liveDebounce?.cancel();
+    _liveDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) _reload();
+    });
+  }
 
   int _editorRev = 0; // bumped to show a newer version in the open editor
 

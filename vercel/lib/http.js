@@ -18,7 +18,7 @@ function cors(req, res) {
   if (origin && DEV_ORIGIN.test(origin)) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('vary', 'origin');
-    res.setHeader('access-control-allow-headers', 'content-type, authorization');
+    res.setHeader('access-control-allow-headers', 'content-type, authorization, x-socket-id');
     res.setHeader(
       'access-control-allow-methods',
       'GET, POST, PATCH, DELETE, OPTIONS',

@@ -12,6 +12,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'api.dart';
 import 'claude_service.dart';
 import 'diff.dart';
+import 'live_sync.dart';
 import 'notes/notes_page.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
@@ -136,6 +137,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   String _lastText = '';
 
   bool _noteOpen = false; // phone: a note fills the Notes tab
+  LiveSync? _live;
+
+  /// Something changed on another device or tab (see LiveSync).
+  void _onLiveEvent(String event) {
+    if (!mounted) return;
+    if (event == 'history') _loadHistory();
+    if (event == 'notes') _notesKey.currentState?.liveRefresh();
+  }
 
   // Notes needs the backend; without one, always Write.
   late AppTab _tab = widget.api == null ? AppTab.write : widget.initialTab;
@@ -220,6 +229,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _lastText = _input.text;
     _input.addListener(_onTextChanged);
     _loadHistory();
+    // Live sync: other devices' changes show up here without Reload.
+    final api = widget.api;
+    if (api != null) _live = LiveSync(api, onEvent: _onLiveEvent)..start();
     _lifecycle = AppLifecycleListener(
       onShow: _redrawText,
       onResume: _redrawText,
@@ -238,6 +250,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     for (final t in _copyTimers.values) {
       t.cancel();
     }
+    _live?.stop();
     _lifecycle.dispose();
     if (_listening || _speech.isListening) _speech.cancel();
     _swipe.dispose();

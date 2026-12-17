@@ -5,8 +5,10 @@
 import { requireAuth } from '../lib/auth.js';
 import { getRepo } from '../lib/db.js';
 import { HttpError, body, id, route, str } from '../lib/http.js';
+import { announcing } from '../lib/realtime.js';
 
-export default route({
+// Changes are announced live ("history") to the user's other open apps.
+export default route(announcing('history', {
   GET: async (req) => {
     requireAuth(req);
     const limit = Math.min(Math.max(Number(req.query?.limit) || 100, 1), 500);
@@ -35,4 +37,4 @@ export default route({
     }
     return { ok: true };
   },
-});
+}));
