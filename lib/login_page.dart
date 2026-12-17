@@ -24,6 +24,7 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _email = TextEditingController();
+  final _username = TextEditingController();
   final _pass = TextEditingController();
   final _pass2 = TextEditingController();
   final _code = TextEditingController();
@@ -42,6 +43,7 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void dispose() {
     _email.dispose();
+    _username.dispose();
     _pass.dispose();
     _pass2.dispose();
     _code.dispose();
@@ -82,6 +84,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await task();
     } on NeedsVerification catch (e) {
+      if (e.email != null) _email.text = e.email!; // signed in by username
       _startResendWait();
       _go(_Step.verify, info: e.message);
     } on ApiException catch (e) {
@@ -104,7 +107,11 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _submit() async {
     final missing = switch (_step) {
-      _Step.signIn || _Step.signUp => _emailText.isEmpty || _pass.text.isEmpty,
+      _Step.signIn => _emailText.isEmpty || _pass.text.isEmpty,
+      _Step.signUp =>
+        _username.text.trim().isEmpty ||
+            _emailText.isEmpty ||
+            _pass.text.isEmpty,
       _Step.verify => _code.text.trim().length != 6,
       _Step.forgot => _emailText.isEmpty,
       _Step.reset => _code.text.trim().length != 6 || _pass.text.isEmpty,
@@ -112,8 +119,8 @@ class _LoginPageState extends State<LoginPage> {
     if (missing) {
       setState(
         () => _error = switch (_step) {
-          _Step.signIn => 'Enter your email and password.',
-          _Step.signUp => 'Enter your email and a password.',
+          _Step.signIn => 'Enter your username or email, and password.',
+          _Step.signUp => 'Enter a username, your email and a password.',
           _Step.verify ||
           _Step.reset => 'Enter the 6-digit code from the email.',
           _Step.forgot => 'Enter your email.',
@@ -132,7 +139,7 @@ class _LoginPageState extends State<LoginPage> {
         case _Step.signIn:
           _signedIn(await api.login(_emailText, _pass.text));
         case _Step.signUp:
-          await api.register(_emailText, _pass.text);
+          await api.register(_username.text.trim(), _emailText, _pass.text);
           _startResendWait();
           _go(_Step.verify);
         case _Step.verify:
@@ -187,11 +194,29 @@ class _LoginPageState extends State<LoginPage> {
     ),
   );
 
+  Widget _usernameField() => Semantics(
+    label: 'Username',
+    child: TextField(
+      controller: _username,
+      autofillHints: const [AutofillHints.newUsername],
+      textInputAction: TextInputAction.next,
+      maxLength: 20,
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_.]')),
+      ],
+      style: inter(size: 16),
+      cursorColor: TC.berry,
+      decoration: _field(hint: 'e.g. shah_dev').copyWith(counterText: ''),
+    ),
+  );
+
   Widget _emailField() => Semantics(
-    label: 'Email',
+    label: _step == _Step.signIn ? 'Username or email' : 'Email',
     child: TextField(
       controller: _email,
-      keyboardType: TextInputType.emailAddress,
+      keyboardType: _step == _Step.signIn
+          ? TextInputType.text
+          : TextInputType.emailAddress,
       autofillHints: const [AutofillHints.email, AutofillHints.username],
       textInputAction: _step == _Step.forgot
           ? TextInputAction.go
@@ -353,7 +378,11 @@ class _LoginPageState extends State<LoginPage> {
       if (_step == _Step.signIn ||
           _step == _Step.signUp ||
           _step == _Step.forgot) ...[
-        _label('Email'),
+        if (_step == _Step.signUp) ...[
+          _label('Username (3-20 letters, numbers, _ or .)'),
+          _usernameField(),
+        ],
+        _label(_step == _Step.signIn ? 'Username or email' : 'Email'),
         _emailField(),
       ],
       if (_step == _Step.signIn) ...[

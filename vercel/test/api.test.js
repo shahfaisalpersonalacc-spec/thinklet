@@ -345,7 +345,13 @@ function mailbox() {
     last: (email, purpose) => sent.filter((m) => m.email === email && m.purpose === purpose).at(-1)?.code,
   };
 }
-const act = (action, body) => call(auth, { method: 'POST', query: { action }, body });
+// Sign-up needs a username; tests that don't care get one from the email.
+const act = (action, body) => {
+  if (action === 'register' && body.username === undefined && typeof body.email === 'string') {
+    body = { ...body, username: `${body.email.trim().split('@')[0].replace(/[^\w.]/g, '')}_u`.slice(0, 20) };
+  }
+  return call(auth, { method: 'POST', query: { action }, body });
+};
 
 test('accounts: sign up, confirm email with the code, then sign in', async () => {
   const box = mailbox();
@@ -557,4 +563,56 @@ test('posts: only the last 30 days stay on the wall', async () => {
   const list = (await call(posts, { token: sara.t })).body.posts;
   assert.deepEqual(list.map((p) => p.body), ['fresh']);
   assert.equal(repo.posts.length, 1); // the old one is gone, not just hidden
+});
+
+test('accounts: username is required, unique, and signs in like the email', async () => {
+  const box = mailbox();
+  const missing = await call(auth, {
+    method: 'POST',
+    query: { action: 'register' },
+    body: { email: 'zed@example.com', password: 'longpassword' },
+  });
+  assert.equal(missing.status, 400);
+  assert.equal((await act('register', { username: 'no spaces', email: 'zed@example.com', password: 'longpassword' })).status, 400);
+  assert.equal((await act('register', { username: 'a@b', email: 'zed@example.com', password: 'longpassword' })).status, 400);
+
+  await act('register', { username: 'Zed_Dev', email: 'zed@example.com', password: 'longpassword' });
+  await act('verify', { email: 'zed@example.com', code: box.last('zed@example.com', 'verify') });
+  // Taken, whatever the capitals.
+  const taken = await act('register', { username: 'zed_dev', email: 'other@example.com', password: 'longpassword' });
+  assert.equal(taken.status, 409);
+  assert.equal(taken.body.error.code, 'username_taken');
+
+  // Sign in with the username (any capitals) or the email.
+  for (const name of ['zed_dev', 'ZED_DEV', 'zed@example.com']) {
+    const r = await call(login, { method: 'POST', body: { email: name, password: 'longpassword' } });
+    assert.equal(r.status, 200, name);
+  }
+  const wrong = await call(login, { method: 'POST', body: { email: 'zed_dev', password: 'nope-nope' } });
+  assert.equal(wrong.status, 401);
+
+  // Posts show the username.
+  const t = (await call(login, { method: 'POST', body: { email: 'zed_dev', password: 'longpassword' } })).body.token;
+  const p = await call(posts, { method: 'POST', token: t, body: { body: 'hi' } });
+  assert.equal(p.body.post.author, 'Zed_Dev');
+});
+
+test('accounts: the owner gets the old username, which sign-up cannot take', async () => {
+  process.env.APP_USERNAME = 'boss_name';
+  try {
+    const r = await call(login, {
+      method: 'POST',
+      body: { email: 'boss_name', password: process.env.APP_PASSWORD },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(repo.users[0].username, 'boss_name');
+    const taken = await act('register', {
+      username: 'Boss_Name',
+      email: 'someone@example.com',
+      password: 'longpassword',
+    });
+    assert.equal(taken.status, 409);
+  } finally {
+    process.env.APP_USERNAME = 'me';
+  }
 });

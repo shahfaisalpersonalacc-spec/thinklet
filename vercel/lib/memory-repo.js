@@ -34,18 +34,24 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       return u ? { ...u } : null;
     },
 
-    createUser: async ({ email, password_hash, verified }) => {
-      const u = { id: randomUUID(), email, password_hash, verified, created_at: now() };
+    findUserByUsername: async (name) => {
+      const u = users.find((x) => x.username != null && lower(x.username) === lower(name));
+      return u ? { ...u } : null;
+    },
+
+    createUser: async ({ email, password_hash, verified, username = null }) => {
+      const u = { id: randomUUID(), email, username, password_hash, verified, created_at: now() };
       users.push(u);
       return { ...u };
     },
 
-    updateUser: async (id, { password_hash, verified, email }) => {
+    updateUser: async (id, { password_hash, verified, email, username }) => {
       const u = users.find((x) => x.id === id);
       if (!u) return null;
       if (password_hash != null) u.password_hash = password_hash;
       if (verified != null) u.verified = verified;
       if (email != null) u.email = email;
+      if (username != null) u.username = username;
       return { ...u };
     },
 

@@ -13,6 +13,17 @@ export function emailOf(raw) {
   return email;
 }
 
+const USERNAME = /^[a-zA-Z0-9_.]{3,20}$/;
+
+/** 3-20 letters, numbers, _ or . (no @, so it can't look like an email). */
+export function usernameOf(raw) {
+  const name = str(raw, 'Username', 40, { required: true }).trim();
+  if (!USERNAME.test(name)) {
+    throw new HttpError(400, 'Username: 3-20 letters, numbers, _ or . (no spaces).');
+  }
+  return name;
+}
+
 export function newPasswordOf(raw) {
   const password = str(raw, 'Password', 200, { required: true });
   if (password.length < 8) throw new HttpError(400, 'Use at least 8 characters for the password.');

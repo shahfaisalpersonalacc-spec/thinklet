@@ -2,11 +2,13 @@
 
 /** A client error with a status code and a message safe to show users. */
 export class HttpError extends Error {
-  /** [code]: optional machine-readable reason (e.g. 'unverified'). */
-  constructor(status, message, code) {
+  /** [code]: optional machine-readable reason (e.g. 'unverified');
+   *  [extra]: more fields for the client. */
+  constructor(status, message, code, extra) {
     super(message);
     this.status = status;
     this.code = code;
+    this.extra = extra;
   }
 }
 
@@ -48,7 +50,11 @@ export function route(methods) {
       if (e instanceof HttpError) {
         return res
           .status(e.status)
-          .json({ error: e.code ? { message: e.message, code: e.code } : { message: e.message } });
+          .json({
+            error: e.code
+              ? { message: e.message, code: e.code, ...e.extra }
+              : { message: e.message },
+          });
       }
       console.error(e);
       res.status(500).json({ error: { message: 'Server error. Try again.' } });

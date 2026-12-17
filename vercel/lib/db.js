@@ -50,6 +50,9 @@ const SCHEMA = [
      verified boolean not null default false,
      created_at timestamptz not null default now())`,
   `create unique index if not exists users_email on users (lower(email))`,
+  // Chosen at sign-up; signs in like the email. Older accounts may have none.
+  `alter table users add column if not exists username text`,
+  `create unique index if not exists users_username on users (lower(username))`,
   // One live code per email and purpose ('verify' | 'reset'), stored hashed.
   `create table if not exists auth_codes (
      email text not null,
@@ -130,21 +133,26 @@ function sqlRepo(sql) {
     // ------------------------------------------------------------- users
     findUserByEmail: (email) => one('select * from users where lower(email) = lower($1)', [email]),
 
+    findUserByUsername: (name) =>
+      one('select * from users where lower(username) = lower($1)', [name]),
+
     getUser: (id) => one('select * from users where id = $1', [id]),
 
-    createUser: ({ email, password_hash, verified }) =>
+    createUser: ({ email, password_hash, verified, username = null }) =>
       one(
-        'insert into users (email, password_hash, verified) values ($1, $2, $3) returning *',
-        [email, password_hash, verified],
+        `insert into users (email, password_hash, verified, username)
+         values ($1, $2, $3, $4) returning *`,
+        [email, password_hash, verified, username],
       ),
 
-    updateUser: (id, { password_hash, verified, email }) =>
+    updateUser: (id, { password_hash, verified, email, username }) =>
       one(
         `update users set password_hash = coalesce($2, password_hash),
                           verified = coalesce($3, verified),
-                          email = coalesce($4, email)
+                          email = coalesce($4, email),
+                          username = coalesce($5, username)
          where id = $1 returning *`,
-        [id, password_hash ?? null, verified ?? null, email ?? null],
+        [id, password_hash ?? null, verified ?? null, email ?? null, username ?? null],
       ),
 
     /** Gives data from before accounts (no owner) to [uid]. */

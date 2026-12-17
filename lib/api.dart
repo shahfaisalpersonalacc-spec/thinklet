@@ -24,7 +24,10 @@ class AuthExpired extends ApiException {
 /// Signed in with the right password, but the email isn't confirmed yet
 /// (the server has emailed a code).
 class NeedsVerification extends ApiException {
-  NeedsVerification(super.message) : super(code: 'unverified');
+  NeedsVerification(super.message, {this.email}) : super(code: 'unverified');
+
+  /// The account's email (when signing in with a username).
+  final String? email;
 }
 
 /// The backend couldn't be reached at all.
@@ -135,7 +138,9 @@ class ApiClient {
           ? '${err['message']}'
           : 'Server error (${res.statusCode}).';
       final code = err is Map ? err['code'] as String? : null;
-      if (code == 'unverified') throw NeedsVerification(message);
+      if (code == 'unverified') {
+        throw NeedsVerification(message, email: err['email'] as String?);
+      }
       throw ApiException(message, code: code);
     }
     return json;
@@ -165,8 +170,12 @@ class ApiClient {
       _send('POST', 'auth', query: {'action': action}, body: body);
 
   /// New account; the server emails a 6-digit code to confirm the email.
-  Future<void> register(String email, String password) =>
-      _auth('register', {'email': email, 'password': password});
+  Future<void> register(String username, String email, String password) =>
+      _auth('register', {
+        'username': username,
+        'email': email,
+        'password': password,
+      });
 
   /// Confirms the email with its code, and signs in.
   Future<({String token, DateTime expiresAt})> verifyEmail(

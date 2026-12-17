@@ -17,6 +17,7 @@ class FakeBackend {
   final posts = <Map<String, dynamic>>[]; // the Home wall, oldest first
   // Accounts made through sign-up; every emailed code is [code].
   final accounts = <String, ({String password, bool verified})>{};
+  final usernames = <String, String>{}; // username -> email
   final authCalls = <String>[];
   static const code = '123456';
   final history = <Map<String, dynamic>>[];
@@ -50,7 +51,9 @@ class FakeBackend {
       'expiresAt': DateTime(2030).millisecondsSinceEpoch,
     });
     if (path == 'login') {
-      final email = body['email'];
+      // Username or email (a username has no @).
+      final login = body['email'] as String;
+      final email = login.contains('@') ? login : (usernames[login] ?? login);
       final pending = accounts[email];
       if (pending != null && pending.password == body['password']) {
         return pending.verified
@@ -59,13 +62,14 @@ class FakeBackend {
                 'error': {
                   'message': 'Confirm your email first. We sent you a code.',
                   'code': 'unverified',
+                  'email': email,
                 },
               }, 403);
       }
       return email == 'me' && body['password'] == 'pw'
           ? signedIn
           : _json({
-              'error': {'message': 'Wrong email or password.'},
+              'error': {'message': 'Wrong username, email or password.'},
             }, 401);
     }
     if (path == 'auth') {
@@ -73,6 +77,7 @@ class FakeBackend {
       final email = body['email'] as String;
       switch (q['action']) {
         case 'register':
+          usernames[body['username'] as String] = email;
           accounts[email] = (
             password: body['password'] as String,
             verified: false,
@@ -264,7 +269,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'nope');
     await tester.tap(find.text('Sign in'));
     await settle(tester);
-    expect(find.text('Wrong email or password.'), findsOneWidget);
+    expect(find.text('Wrong username, email or password.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).at(1), 'pw');
     await tester.tap(find.text('Sign in'));
@@ -285,14 +290,26 @@ void main() {
     await settle(tester);
     expect(find.text('Create your account'), findsOneWidget);
     final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'new@example.com');
-    await tester.enterText(fields.at(1), 'longpassword');
-    await tester.enterText(fields.at(2), 'different!!');
+    // Username is required.
+    await tester.enterText(fields.at(1), 'new@example.com');
+    await tester.enterText(fields.at(2), 'longpassword');
+    await tester.enterText(fields.at(3), 'longpassword');
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    expect(
+      find.text('Enter a username, your email and a password.'),
+      findsOneWidget,
+    );
+    await tester.enterText(fields.at(0), 'new user!'); // only a-z 0-9 _ . kept
+    await settle(tester);
+    expect(find.text('newuser'), findsOneWidget);
+    await tester.enterText(fields.at(0), 'new_user');
+    await tester.enterText(fields.at(3), 'different!!');
     await tester.tap(find.text('Create account'));
     await settle(tester);
     expect(find.text("The two passwords don't match."), findsOneWidget);
 
-    await tester.enterText(fields.at(2), 'longpassword');
+    await tester.enterText(fields.at(3), 'longpassword');
     await tester.tap(find.text('Create account'));
     await settle(tester);
     expect(find.text('Check your email'), findsOneWidget);
@@ -309,6 +326,28 @@ void main() {
     await settle(tester);
     expect(find.text('YOUR LINE'), findsOneWidget); // signed in
     expect(server.accounts['new@example.com']!.verified, isTrue);
+    expect(server.usernames['new_user'], 'new@example.com');
+  });
+
+  testWidgets('sign in with the username; unconfirmed goes to that email', (
+    tester,
+  ) async {
+    await start(tester);
+    server.accounts['zed@example.com'] = (
+      password: 'longpassword',
+      verified: false,
+    );
+    server.usernames['zed_dev'] = 'zed@example.com';
+    expect(find.text('Username or email'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'zed_dev');
+    await tester.enterText(find.byType(TextField).at(1), 'longpassword');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(find.text('Check your email'), findsOneWidget);
+    expect(find.textContaining('zed@example.com'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), FakeBackend.code);
+    await settle(tester);
+    expect(find.text('YOUR LINE'), findsOneWidget);
   });
 
   testWidgets('unconfirmed sign-in goes to the code; forgot password resets', (

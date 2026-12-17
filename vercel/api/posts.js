@@ -11,9 +11,9 @@ import { announcing } from '../lib/realtime.js';
 const MAX_LENGTH = 5000; // room for code and curl commands
 const WAIT_SECONDS = 10;
 
-/** Shown as the author: the part of the email before "@" (never the whole
- *  address, so other users don't see anyone's email). */
-const authorOf = (email) => email.split('@')[0] || 'someone';
+/** Shown as the author: the username, else the part of the email before "@"
+ *  (never the whole address, so other users don't see anyone's email). */
+const authorOf = (user) => user.username || user.email.split('@')[0] || 'someone';
 
 /** The app's owner (the original login) may delete any post. */
 function isOwner(user) {
@@ -60,7 +60,7 @@ export default route(
         }
         const user = await repo.getUser(uid);
         if (!user) throw new HttpError(401, 'Please sign in again.');
-        const { user_id: _, ...post } = await repo.createPost(uid, authorOf(user.email), text);
+        const { user_id: _, ...post } = await repo.createPost(uid, authorOf(user), text);
         return { post: { ...post, mine: true, can_delete: true } };
       },
 
