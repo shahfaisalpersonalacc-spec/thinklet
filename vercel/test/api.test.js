@@ -58,13 +58,24 @@ async function call(handler, { method = 'GET', query = {}, body, token, headers 
   return { status: res.statusCode, body: res.body, headers: res.headers };
 }
 
-const token = () => signToken('me').token;
+// A signed-in user (tokens carry the user's id).
+const UID = '11111111-1111-4111-8111-111111111111';
+const token = (uid = UID) => signToken(uid).token;
 
-test('login: right password gives a working token', async () => {
+test('login: the original login becomes an account and keeps the old data', async () => {
+  // Data from before accounts has no owner.
+  repo.notes.push({ id: 'n-old', user_id: null, title: 'Old note', body: '', tags: [], deleted_at: null, archived: false, pinned: false, updated_at: new Date(), created_at: new Date() });
   const r = await call(login, { method: 'POST', body: { username: 'me', password: 'pa55word' } });
   assert.equal(r.status, 200);
-  assert.equal(verifyToken(r.body.token), 'me');
+  const uid = verifyToken(r.body.token);
+  assert.equal(repo.users.single?.id ?? repo.users[0].id, uid);
   assert.ok(r.body.expiresAt > Date.now());
+  assert.equal(repo.notes[0].user_id, uid); // claimed
+  // Next time it's a normal account (password hashed, not stored as is).
+  assert.notEqual(repo.users[0].password_hash, 'pa55word');
+  const again = await call(login, { method: 'POST', body: { email: 'me', password: 'pa55word' } });
+  assert.equal(verifyToken(again.body.token), uid);
+  assert.equal(repo.users.length, 1);
 });
 
 test('login: wrong password or username is refused', async () => {
@@ -79,7 +90,7 @@ test('login: wrong password or username is refused', async () => {
 });
 
 test('tokens: tampered or expired ones are rejected', () => {
-  const { token: t } = signToken('me', Date.now());
+  const { token: t } = signToken(UID, Date.now());
   const [p, m] = t.split('.');
   const forged = Buffer.from(JSON.stringify({ sub: 'me', exp: 9e15 })).toString('base64url');
   assert.equal(verifyToken(`${forged}.${m}`), null);
@@ -280,11 +291,12 @@ test('realtime: off without keys; with keys gives config and channel auth', asyn
   Object.assign(process.env, { PUSHER_APP_ID: '3', PUSHER_KEY: docKeys.key, PUSHER_SECRET: docKeys.secret, PUSHER_CLUSTER: 'ap2' });
   try {
     const cfg = (await call(realtime, { token: t })).body;
-    assert.deepEqual(cfg, { enabled: true, key: docKeys.key, cluster: 'ap2', channel: 'private-thinklet' });
+    assert.deepEqual(cfg, { enabled: true, key: docKeys.key, cluster: 'ap2', channel: `private-thinklet-${UID}` });
     assert.equal(JSON.stringify(cfg).includes(docKeys.secret), false); // never the secret
-    const ok = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: 'private-thinklet' } });
-    assert.equal(ok.body.auth, rt.channelAuth('1234.1234', 'private-thinklet', docKeys));
-    const other = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: 'private-other' } });
+    const ok = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: `private-thinklet-${UID}` } });
+    assert.equal(ok.body.auth, rt.channelAuth('1234.1234', `private-thinklet-${UID}`, docKeys));
+    // Someone else's channel is refused.
+    const other = await call(realtime, { method: 'POST', token: t, body: { socket_id: '1234.1234', channel_name: 'private-thinklet-22222222-2222-4222-8222-222222222222' } });
     assert.equal(other.status, 403);
     assert.equal((await call(realtime, { method: 'POST', body: { socket_id: '1.1', channel_name: 'private-thinklet' } })).status, 401);
   } finally {
@@ -306,12 +318,132 @@ test('realtime: saving a note announces it, minus the app that saved', async () 
     await call(notes, { token: t }); // reading announces nothing
     assert.equal(sent.length, 1);
     assert.match(sent[0].url, /^https:\/\/api-ap2\.pusher\.com\/apps\/3\/events\?auth_key=/);
-    assert.deepEqual(sent[0].body, { name: 'notes', channels: ['private-thinklet'], data: '{}', socket_id: '55.66' });
+    assert.deepEqual(sent[0].body, { name: 'notes', channels: [`private-thinklet-${UID}`], data: '{}', socket_id: '55.66' });
     await call(history, { method: 'POST', token: t, body: { kind: 'Corrected', before: 'a', after: 'b' } });
     assert.equal(sent[1].body.name, 'history');
     assert.equal(sent[1].body.socket_id, undefined); // no socket: tell everyone
   } finally {
     globalThis.fetch = realFetch;
     for (const k of ['PUSHER_APP_ID', 'PUSHER_KEY', 'PUSHER_SECRET', 'PUSHER_CLUSTER']) delete process.env[k];
+  }
+});
+
+// -------------------------------------------------------------- accounts
+
+const auth = (await import('../api/auth.js')).default;
+const { setMailSender } = await import('../lib/mail.js');
+
+/** Captures emailed codes instead of sending them. */
+function mailbox() {
+  const sent = [];
+  setMailSender(async (m) => sent.push(m));
+  return {
+    sent,
+    last: (email, purpose) => sent.filter((m) => m.email === email && m.purpose === purpose).at(-1)?.code,
+  };
+}
+const act = (action, body) => call(auth, { method: 'POST', query: { action }, body });
+
+test('accounts: sign up, confirm email with the code, then sign in', async () => {
+  const box = mailbox();
+  const r = await act('register', { email: ' Ali@Example.com ', password: 'longpassword' });
+  assert.deepEqual(r.body, { ok: true });
+  assert.equal(repo.users[0].email, 'ali@example.com'); // trimmed, lower-cased
+  assert.notEqual(repo.users[0].password_hash, 'longpassword');
+  const code = box.last('ali@example.com', 'verify');
+  assert.match(code, /^\d{6}$/);
+
+  // Not confirmed yet: sign-in says so (code 'unverified').
+  const early = await call(login, { method: 'POST', body: { email: 'ali@example.com', password: 'longpassword' } });
+  assert.equal(early.status, 403);
+  assert.equal(early.body.error.code, 'unverified');
+
+  const wrong = await act('verify', { email: 'ali@example.com', code: code === '000000' ? '111111' : '000000' });
+  assert.equal(wrong.status, 400);
+  const ok = await act('verify', { email: 'ali@example.com', code });
+  assert.equal(verifyToken(ok.body.token), repo.users[0].id);
+  assert.equal((await act('verify', { email: 'ali@example.com', code })).status, 400); // used up
+
+  const signIn = await call(login, { method: 'POST', body: { email: 'ALI@example.com', password: 'longpassword' } });
+  assert.equal(signIn.status, 200);
+  const bad = await call(login, { method: 'POST', body: { email: 'ali@example.com', password: 'nope-nope' } });
+  assert.equal(bad.status, 401);
+  setMailSender(null);
+});
+
+test('accounts: bad input, taken email, too many wrong codes, resend wait', async () => {
+  const box = mailbox();
+  assert.equal((await act('register', { email: 'not-an-email', password: 'longpassword' })).status, 400);
+  assert.equal((await act('register', { email: 'a@b.co', password: 'short' })).status, 400);
+  await act('register', { email: 'a@b.co', password: 'longpassword' });
+  // Asking again right away: no second email, and resend says wait.
+  await act('register', { email: 'a@b.co', password: 'longpassword' });
+  assert.equal(box.sent.length, 1);
+  assert.equal((await act('resend', { email: 'a@b.co', purpose: 'verify' })).status, 429);
+  // 5 wrong tries use the code up.
+  const code = box.last('a@b.co', 'verify');
+  const wrongCode = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) await act('verify', { email: 'a@b.co', code: wrongCode });
+  const blocked = await act('verify', { email: 'a@b.co', code });
+  assert.equal(blocked.body.error.code, 'expired');
+  // Once confirmed, the email can't be registered again.
+  clock += 61 * 1000;
+  repo.codes.length = 0;
+  await act('resend', { email: 'a@b.co', purpose: 'verify' });
+  await act('verify', { email: 'a@b.co', code: box.last('a@b.co', 'verify') });
+  assert.equal((await act('register', { email: 'a@b.co', password: 'longpassword' })).status, 409);
+  assert.equal((await act('nope', {})).status, 400);
+  setMailSender(null);
+});
+
+test('accounts: forgot password sends a code; reset sets a new password', async () => {
+  const box = mailbox();
+  await act('register', { email: 'sara@example.com', password: 'firstpassword' });
+  await act('verify', { email: 'sara@example.com', code: box.last('sara@example.com', 'verify') });
+
+  // Unknown emails get the same answer, and no email.
+  assert.deepEqual((await act('forgot', { email: 'nobody@example.com' })).body, { ok: true });
+  assert.equal(box.last('nobody@example.com', 'reset'), undefined);
+
+  await act('forgot', { email: 'sara@example.com' });
+  const code = box.last('sara@example.com', 'reset');
+  assert.match(code, /^\d{6}$/);
+  const r = await act('reset', { email: 'sara@example.com', code, password: 'secondpassword' });
+  assert.equal(r.status, 200);
+  assert.ok(verifyToken(r.body.token));
+  const old = await call(login, { method: 'POST', body: { email: 'sara@example.com', password: 'firstpassword' } });
+  assert.equal(old.status, 401);
+  const now = await call(login, { method: 'POST', body: { email: 'sara@example.com', password: 'secondpassword' } });
+  assert.equal(now.status, 200);
+  setMailSender(null);
+});
+
+test("accounts: each user only sees and changes their own data", async () => {
+  const A = token('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  const B = token('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  const n = (await call(notes, { method: 'POST', token: A, body: { title: 'A secret' } })).body.note;
+  await call(folders, { method: 'POST', token: A, body: { name: 'Work' } });
+  await call(history, { method: 'POST', token: A, body: { kind: 'Corrected', before: 'x', after: 'y' } });
+
+  assert.deepEqual((await call(notes, { token: B })).body.notes, []);
+  assert.deepEqual((await call(folders, { token: B })).body.folders, []);
+  assert.deepEqual((await call(history, { token: B })).body.history, []);
+  // B can't change, trash or delete A's note, and can use the same folder name.
+  assert.equal((await call(notes, { method: 'PATCH', token: B, query: { id: n.id }, body: { title: 'hacked' } })).status, 404);
+  assert.equal((await call(notes, { method: 'POST', token: B, query: { action: 'trash', id: n.id } })).status, 404);
+  assert.equal((await call(folders, { method: 'POST', token: B, body: { name: 'work' } })).status, 200);
+  assert.equal(repo.notes.find((x) => x.id === n.id).title, 'A secret');
+});
+
+test("accounts: the original login's name can't be taken by sign-up", async () => {
+  process.env.APP_USERNAME = 'owner@example.com';
+  try {
+    const box = mailbox();
+    const r = await act('register', { email: 'Owner@Example.com', password: 'attackerpass' });
+    assert.equal(r.status, 409);
+    assert.equal(box.sent.length, 0);
+  } finally {
+    process.env.APP_USERNAME = 'me';
+    setMailSender(null);
   }
 });

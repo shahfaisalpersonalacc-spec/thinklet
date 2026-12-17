@@ -1,12 +1,15 @@
 // Live sync through Pusher Channels (a hosted WebSocket service; Vercel
 // functions can't hold sockets open themselves). The server announces
-// "something changed" on one private channel; open apps reload that part.
+// "something changed" on the user's own private channel; their open apps
+// reload that part.
 // Without the PUSHER_* env vars it's simply off and the app works as before.
 //
 // Protocol: https://pusher.com/docs/channels/library_auth_reference/
 import { createHash, createHmac } from 'node:crypto';
+import { requireAuth } from './auth.js';
 
-export const CHANNEL = 'private-thinklet';
+/** Each user's own private channel. */
+export const channelFor = (uid) => `private-thinklet-${uid}`;
 
 function env() {
   const { PUSHER_APP_ID: appId, PUSHER_KEY: key, PUSHER_SECRET: secret } = process.env;
@@ -17,9 +20,11 @@ function env() {
 export const realtimeEnabled = () => env() !== null;
 
 /** What the app needs to open the socket (never the secret). */
-export function clientConfig() {
+export function clientConfig(uid) {
   const e = env();
-  return e ? { enabled: true, key: e.key, cluster: e.cluster, channel: CHANNEL } : { enabled: false };
+  return e
+    ? { enabled: true, key: e.key, cluster: e.cluster, channel: channelFor(uid) }
+    : { enabled: false };
 }
 
 const hmac = (secret, text) => createHmac('sha256', secret).update(text).digest('hex');
@@ -46,14 +51,14 @@ export function signedEventsQuery(body, timestamp, e = env()) {
 }
 
 /**
- * Tells open apps that [event] happened ("notes", "history"). [socketId]:
+ * Tells [uid]'s open apps that [event] happened ("notes", "history"). [socketId]:
  * the app that made the change, which already knows. Never throws: a
  * missed live update must not fail the save itself.
  */
-export async function announce(event, socketId, { fetchImpl = fetch } = {}) {
+export async function announce(event, socketId, uid, { fetchImpl = fetch } = {}) {
   const e = env();
   if (!e) return;
-  const payload = { name: event, channels: [CHANNEL], data: '{}' };
+  const payload = { name: event, channels: [channelFor(uid)], data: '{}' };
   if (typeof socketId === 'string' && /^\d+\.\d+$/.test(socketId)) {
     payload.socket_id = socketId;
   }
@@ -85,7 +90,7 @@ export function announcing(event, methods) {
         ? fn
         : async (req, res) => {
             const out = await fn(req, res);
-            await announce(event, socketIdOf(req));
+            await announce(event, socketIdOf(req), requireAuth(req));
             return out;
           },
     ]),

@@ -1,8 +1,15 @@
-// One hard-coded account (APP_USERNAME / APP_PASSWORD) and signed tokens.
+// Accounts: scrypt password hashes, 6-digit email codes, and signed tokens.
 // A token is base64url(JSON {sub, exp}) + "." + base64url(HMAC-SHA256),
-// keyed with AUTH_SECRET. No database needed to check one.
+// keyed with AUTH_SECRET; sub is the user's id. No database needed to check one.
 
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  scryptSync,
+  timingSafeEqual,
+} from 'node:crypto';
 import { HttpError } from './http.js';
 
 export const TOKEN_DAYS = 30;
@@ -49,20 +56,53 @@ export function verifyToken(token, now = Date.now()) {
   }
 }
 
-/** Throws 401 unless the request carries a valid "Bearer <token>". */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The signed-in user's id; throws 401 unless the request carries a valid
+ *  "Bearer <token>" (tokens from before accounts don't name a user id). */
 export function requireAuth(req) {
   const h = req.headers?.authorization ?? '';
   const user = h.startsWith('Bearer ') ? verifyToken(h.slice(7)) : null;
-  if (!user) throw new HttpError(401, 'Please sign in again.');
+  if (!user || !UUID.test(user)) throw new HttpError(401, 'Please sign in again.');
   return user;
 }
 
-/** The configured account, or a 500 if it isn't set up on the server. */
-export function account() {
+/** The original one-account login from before accounts (APP_USERNAME /
+ *  APP_PASSWORD), or null. Signing in with it the first time makes it a real
+ *  account that keeps all the old notes and history. */
+export function legacyAccount() {
   const username = process.env.APP_USERNAME;
   const password = process.env.APP_PASSWORD;
-  if (!username || !password) {
-    throw new HttpError(500, 'Server login is not configured (APP_USERNAME / APP_PASSWORD).');
-  }
-  return { username, password };
+  return username && password ? { username, password } : null;
 }
+
+// ---------------------------------------------------------------- passwords
+
+const SCRYPT = { N: 16384, r: 8, p: 1 };
+
+/** "scrypt$<salt>$<hash>" (base64url). */
+export function hashPassword(password) {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 32, SCRYPT);
+  return ['scrypt', b64(salt), b64(hash)].join('$');
+}
+
+export function checkPassword(password, stored) {
+  const [kind, salt, hash] = String(stored).split('$');
+  if (kind !== 'scrypt' || !salt || !hash) return false;
+  const want = Buffer.from(hash, 'base64url');
+  const got = scryptSync(password, Buffer.from(salt, 'base64url'), want.length, SCRYPT);
+  return timingSafeEqual(got, want);
+}
+
+// -------------------------------------------------------------- email codes
+
+export const CODE_MINUTES = 15;
+export const CODE_TRIES = 5;
+
+/** A random 6-digit code (leading zeros kept). */
+export const newCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
+
+/** Codes are stored hashed (with the email), like passwords. */
+export const hashCode = (email, code) =>
+  createHmac('sha256', secret()).update(`${String(email).toLowerCase()}:${code}`).digest('hex');

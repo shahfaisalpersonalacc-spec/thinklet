@@ -7,8 +7,11 @@ import 'notes/note.dart';
 
 /// A backend call failed; [message] is safe to show the user.
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(this.message, {this.code});
   final String message;
+
+  /// The server's reason, when it gives one ('unverified', 'expired').
+  final String? code;
   @override
   String toString() => message;
 }
@@ -16,6 +19,12 @@ class ApiException implements Exception {
 /// The sign-in is missing, expired or was rejected: show the login screen.
 class AuthExpired extends ApiException {
   AuthExpired() : super('Please sign in again.');
+}
+
+/// Signed in with the right password, but the email isn't confirmed yet
+/// (the server has emailed a code).
+class NeedsVerification extends ApiException {
+  NeedsVerification(super.message) : super(code: 'unverified');
 }
 
 /// The backend couldn't be reached at all.
@@ -81,7 +90,9 @@ class ApiClient {
     } catch (_) {
       throw Offline();
     }
-    if (res.statusCode == 401 && path != 'login') throw AuthExpired();
+    if (res.statusCode == 401 && path != 'login' && path != 'auth') {
+      throw AuthExpired();
+    }
     Map<String, dynamic> json;
     try {
       json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
@@ -92,31 +103,66 @@ class ApiClient {
     }
     if (res.statusCode != 200) {
       final err = json['error'];
-      throw ApiException(
-        err is Map ? '${err['message']}' : 'Server error (${res.statusCode}).',
-      );
+      final message = err is Map
+          ? '${err['message']}'
+          : 'Server error (${res.statusCode}).';
+      final code = err is Map ? err['code'] as String? : null;
+      if (code == 'unverified') throw NeedsVerification(message);
+      throw ApiException(message, code: code);
     }
     return json;
   }
 
   // ------------------------------------------------------------- session
 
-  /// Signs in; on success [token] is set and returned with its expiry.
-  Future<({String token, DateTime expiresAt})> login(
-    String username,
-    String password,
-  ) async {
-    final j = await _send(
-      'POST',
-      'login',
-      body: {'username': username, 'password': password},
-    );
+  ({String token, DateTime expiresAt}) _signedIn(Map<String, dynamic> j) {
     token = j['token'] as String;
     return (
       token: token!,
       expiresAt: DateTime.fromMillisecondsSinceEpoch(j['expiresAt'] as int),
     );
   }
+
+  /// Signs in with email (or the original username) and password; on
+  /// success [token] is set. Throws [NeedsVerification] for an account whose
+  /// email isn't confirmed yet.
+  Future<({String token, DateTime expiresAt})> login(
+    String email,
+    String password,
+  ) async => _signedIn(
+    await _send('POST', 'login', body: {'email': email, 'password': password}),
+  );
+
+  Future<Map<String, dynamic>> _auth(String action, Map<String, String> body) =>
+      _send('POST', 'auth', query: {'action': action}, body: body);
+
+  /// New account; the server emails a 6-digit code to confirm the email.
+  Future<void> register(String email, String password) =>
+      _auth('register', {'email': email, 'password': password});
+
+  /// Confirms the email with its code, and signs in.
+  Future<({String token, DateTime expiresAt})> verifyEmail(
+    String email,
+    String code,
+  ) async => _signedIn(await _auth('verify', {'email': email, 'code': code}));
+
+  /// Sends another code ([purpose]: 'verify' or 'reset').
+  Future<void> resendCode(String email, String purpose) =>
+      _auth('resend', {'email': email, 'purpose': purpose});
+
+  /// Emails a password-reset code (same answer whether or not the email has
+  /// an account).
+  Future<void> forgotPassword(String email) =>
+      _auth('forgot', {'email': email});
+
+  /// Sets a new password with the emailed code, and signs in.
+  Future<({String token, DateTime expiresAt})> resetPassword(
+    String email,
+    String code,
+    String password,
+  ) async => _signedIn(
+    await _auth('reset', {'email': email, 'code': code, 'password': password}),
+  );
 
   // ----------------------------------------------------------- live sync
 

@@ -14,6 +14,10 @@ import 'package:thinklet/main.dart';
 class FakeBackend {
   final notes = <Map<String, dynamic>>[];
   final folders = <Map<String, dynamic>>[];
+  // Accounts made through sign-up; every emailed code is [code].
+  final accounts = <String, ({String password, bool verified})>{};
+  final authCalls = <String>[];
+  static const code = '123456';
   final history = <Map<String, dynamic>>[];
   final requests = <String>[];
   bool rejectClaude = false; // simulate an expired sign-in
@@ -40,15 +44,56 @@ class FakeBackend {
         ? <String, dynamic>{}
         : jsonDecode(req.body) as Map<String, dynamic>;
     requests.add('${req.method} $path${q.isEmpty ? '' : ' $q'}');
+    final signedIn = _json({
+      'token': 'tok',
+      'expiresAt': DateTime(2030).millisecondsSinceEpoch,
+    });
     if (path == 'login') {
-      return body['username'] == 'me' && body['password'] == 'pw'
-          ? _json({
-              'token': 'tok',
-              'expiresAt': DateTime(2030).millisecondsSinceEpoch,
-            })
+      final email = body['email'];
+      final pending = accounts[email];
+      if (pending != null && pending.password == body['password']) {
+        return pending.verified
+            ? signedIn
+            : _json({
+                'error': {
+                  'message': 'Confirm your email first. We sent you a code.',
+                  'code': 'unverified',
+                },
+              }, 403);
+      }
+      return email == 'me' && body['password'] == 'pw'
+          ? signedIn
           : _json({
-              'error': {'message': 'Wrong username or password.'},
+              'error': {'message': 'Wrong email or password.'},
             }, 401);
+    }
+    if (path == 'auth') {
+      authCalls.add('${q['action']} $body');
+      final email = body['email'] as String;
+      switch (q['action']) {
+        case 'register':
+          accounts[email] = (
+            password: body['password'] as String,
+            verified: false,
+          );
+          return _json({'ok': true});
+        case 'verify' || 'reset':
+          if (body['code'] != code) {
+            return _json({
+              'error': {
+                'message': 'Wrong code. Check the email and try again.',
+              },
+            }, 400);
+          }
+          final a = accounts[email]!;
+          accounts[email] = (
+            password: (body['password'] as String?) ?? a.password,
+            verified: true,
+          );
+          return signedIn;
+        case 'forgot' || 'resend':
+          return _json({'ok': true});
+      }
     }
     if (req.headers['authorization'] != 'Bearer tok') {
       return _json({
@@ -193,7 +238,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'nope');
     await tester.tap(find.text('Sign in'));
     await settle(tester);
-    expect(find.text('Wrong username or password.'), findsOneWidget);
+    expect(find.text('Wrong email or password.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).at(1), 'pw');
     await tester.tap(find.text('Sign in'));
@@ -204,6 +249,78 @@ void main() {
     // Remembered on this device.
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('thinklet.token'), 'tok');
+  });
+
+  testWidgets('sign up: confirm the emailed code, then the app opens', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Create an account'));
+    await settle(tester);
+    expect(find.text('Create your account'), findsOneWidget);
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'new@example.com');
+    await tester.enterText(fields.at(1), 'longpassword');
+    await tester.enterText(fields.at(2), 'different!!');
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    expect(find.text("The two passwords don't match."), findsOneWidget);
+
+    await tester.enterText(fields.at(2), 'longpassword');
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    expect(find.text('Check your email'), findsOneWidget);
+    expect(find.textContaining('new@example.com'), findsOneWidget);
+    expect(find.textContaining('Send again in'), findsOneWidget); // 60 s wait
+
+    await tester.enterText(find.byType(TextField), '000000');
+    await settle(tester); // the 6th digit sends it
+    expect(
+      find.text('Wrong code. Check the email and try again.'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField), FakeBackend.code);
+    await settle(tester);
+    expect(find.text('YOUR LINE'), findsOneWidget); // signed in
+    expect(server.accounts['new@example.com']!.verified, isTrue);
+  });
+
+  testWidgets('unconfirmed sign-in goes to the code; forgot password resets', (
+    tester,
+  ) async {
+    await start(tester);
+    server.accounts['ali@example.com'] = (
+      password: 'oldpassword',
+      verified: false,
+    );
+    await tester.enterText(find.byType(TextField).at(0), 'ali@example.com');
+    await tester.enterText(find.byType(TextField).at(1), 'oldpassword');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(find.text('Check your email'), findsOneWidget);
+    expect(
+      find.text('Confirm your email first. We sent you a code.'),
+      findsOneWidget,
+    );
+
+    // Back, then forgot password.
+    await tester.tap(find.byTooltip('Back to sign in'));
+    await settle(tester);
+    await tester.tap(find.text('Forgot password?'));
+    await settle(tester);
+    expect(find.text('Forgot your password?'), findsOneWidget);
+    await tester.tap(find.text('Send code'));
+    await settle(tester);
+    expect(server.authCalls.last, contains('forgot'));
+    expect(find.text('Choose a new password'), findsOneWidget);
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), FakeBackend.code);
+    await tester.enterText(fields.at(1), 'brandnewpass');
+    await tester.enterText(fields.at(2), 'brandnewpass');
+    await tester.tap(find.text('Save and sign in'));
+    await settle(tester);
+    expect(find.text('YOUR LINE'), findsOneWidget);
+    expect(server.accounts['ali@example.com']!.password, 'brandnewpass');
   });
 
   testWidgets('Save to notes: one tap saves, a second tap adds no duplicate', (

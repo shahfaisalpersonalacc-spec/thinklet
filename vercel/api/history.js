@@ -10,15 +10,15 @@ import { announcing } from '../lib/realtime.js';
 // Changes are announced live ("history") to the user's other open apps.
 export default route(announcing('history', {
   GET: async (req) => {
-    requireAuth(req);
+    const uid = requireAuth(req);
     const limit = Math.min(Math.max(Number(req.query?.limit) || 100, 1), 500);
-    return { history: await getRepo().listHistory(limit) };
+    return { history: await getRepo().listHistory(uid, limit) };
   },
 
   POST: async (req) => {
-    requireAuth(req);
+    const uid = requireAuth(req);
     const b = body(req);
-    const entry = await getRepo().addHistory({
+    const entry = await getRepo().addHistory(uid, {
       kind: str(b.kind, 'Kind', 100, { required: true }),
       before: str(b.before, 'Original text', 50000, { required: true }),
       after: str(b.after, 'Result', 50000, { required: true }),
@@ -27,12 +27,12 @@ export default route(announcing('history', {
   },
 
   DELETE: async (req) => {
-    requireAuth(req);
+    const uid = requireAuth(req);
     if (req.query?.all === '1') {
-      await getRepo().clearHistory();
+      await getRepo().clearHistory(uid);
       return { ok: true };
     }
-    if (!(await getRepo().deleteHistory(id(req.query?.id)))) {
+    if (!(await getRepo().deleteHistory(uid, id(req.query?.id)))) {
       throw new HttpError(404, 'Entry not found.');
     }
     return { ok: true };

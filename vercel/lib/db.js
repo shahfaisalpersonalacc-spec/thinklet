@@ -1,5 +1,7 @@
-// Storage for history and notes. Routes use the repository returned by
-// getRepo(); tests swap in the in-memory one (memory-repo.js) via setRepo().
+// Storage for accounts, history, notes and folders. Every note, folder and
+// history entry belongs to one user (user_id); queries are always scoped to
+// the signed-in user. Routes use the repository returned by getRepo(); tests
+// swap in the in-memory one (memory-repo.js) via setRepo().
 
 import { neon } from '@neondatabase/serverless';
 import { HttpError } from './http.js';
@@ -35,12 +37,28 @@ export function setRepo(r) {
   repo = r;
 }
 
+// Idempotent: runs on the first query of each server instance.
 const SCHEMA = [
+  `create table if not exists users (
+     id uuid primary key default gen_random_uuid(),
+     email text not null,
+     password_hash text not null,
+     verified boolean not null default false,
+     created_at timestamptz not null default now())`,
+  `create unique index if not exists users_email on users (lower(email))`,
+  // One live code per email and purpose ('verify' | 'reset'), stored hashed.
+  `create table if not exists auth_codes (
+     email text not null,
+     purpose text not null,
+     code_hash text not null,
+     expires_at timestamptz not null,
+     attempts int not null default 0,
+     created_at timestamptz not null default now(),
+     primary key (email, purpose))`,
   `create table if not exists folders (
      id uuid primary key default gen_random_uuid(),
      name text not null,
      created_at timestamptz not null default now())`,
-  `create unique index if not exists folders_name on folders (lower(name))`,
   `create table if not exists history (
      id uuid primary key default gen_random_uuid(),
      kind text not null,
@@ -57,15 +75,26 @@ const SCHEMA = [
      archived boolean not null default false,
      checklist boolean not null default false,
      source text,
-     source_key text unique,
+     source_key text,
      created_at timestamptz not null default now(),
      updated_at timestamptz not null default now(),
      deleted_at timestamptz)`,
   `create index if not exists notes_updated on notes (updated_at desc)`,
-  // Added later: a note's folder (none = null). Deleting a folder keeps its
-  // notes; they just leave the folder.
+  // A note's folder (none = null). Deleting a folder keeps its notes.
   `alter table notes add column if not exists folder_id uuid
      references folders(id) on delete set null`,
+  // Accounts: rows from before accounts have no owner until the original
+  // login claims them (claimLegacy). Deleting a user deletes their data.
+  `alter table notes add column if not exists user_id uuid references users(id) on delete cascade`,
+  `alter table folders add column if not exists user_id uuid references users(id) on delete cascade`,
+  `alter table history add column if not exists user_id uuid references users(id) on delete cascade`,
+  `create index if not exists notes_user on notes (user_id, updated_at desc)`,
+  `create index if not exists history_user on history (user_id, created_at desc)`,
+  // Uniqueness is per user now (was global).
+  `alter table notes drop constraint if exists notes_source_key_key`,
+  `create unique index if not exists notes_user_source on notes (user_id, source_key)`,
+  `drop index if exists folders_name`,
+  `create unique index if not exists folders_user_name on folders (user_id, lower(name))`,
 ];
 
 /** Escape LIKE wildcards so a search for "50%" means the text "50%". */
@@ -83,33 +112,84 @@ function sqlRepo(sql) {
     await ready;
     return sql.query(text, params);
   };
+  const one = async (text, params) => (await q(text, params))[0] ?? null;
 
   return {
-    listHistory: (limit) =>
-      q('select * from history order by created_at desc limit $1', [limit]),
+    // ------------------------------------------------------------- users
+    findUserByEmail: (email) => one('select * from users where lower(email) = lower($1)', [email]),
 
-    addHistory: async ({ kind, before, after }) =>
-      (
-        await q(
-          'insert into history (kind, before, after) values ($1, $2, $3) returning *',
-          [kind, before, after],
-        )
-      )[0],
+    getUser: (id) => one('select * from users where id = $1', [id]),
 
-    deleteHistory: async (id) =>
-      (await q('delete from history where id = $1 returning id', [id])).length > 0,
+    createUser: ({ email, password_hash, verified }) =>
+      one(
+        'insert into users (email, password_hash, verified) values ($1, $2, $3) returning *',
+        [email, password_hash, verified],
+      ),
 
-    clearHistory: () => q('delete from history'),
+    updateUser: (id, { password_hash, verified }) =>
+      one(
+        `update users set password_hash = coalesce($2, password_hash),
+                          verified = coalesce($3, verified)
+         where id = $1 returning *`,
+        [id, password_hash ?? null, verified ?? null],
+      ),
 
-    listNotes: ({ view, tag, folder, q: text, sort }) => {
+    /** Gives data from before accounts (no owner) to [uid]. */
+    claimLegacy: async (uid) => {
+      for (const t of ['notes', 'folders', 'history']) {
+        await q(`update ${t} set user_id = $1 where user_id is null`, [uid]);
+      }
+    },
+
+    // ------------------------------------------------------------- codes
+    saveCode: ({ email, purpose, code_hash, expires_at }) =>
+      q(
+        `insert into auth_codes (email, purpose, code_hash, expires_at)
+         values (lower($1), $2, $3, $4)
+         on conflict (email, purpose) do update
+           set code_hash = excluded.code_hash, expires_at = excluded.expires_at,
+               attempts = 0, created_at = now()`,
+        [email, purpose, code_hash, expires_at],
+      ),
+
+    getCode: (email, purpose) =>
+      one('select * from auth_codes where email = lower($1) and purpose = $2', [email, purpose]),
+
+    bumpCodeAttempts: (email, purpose) =>
+      q('update auth_codes set attempts = attempts + 1 where email = lower($1) and purpose = $2', [
+        email,
+        purpose,
+      ]),
+
+    deleteCode: (email, purpose) =>
+      q('delete from auth_codes where email = lower($1) and purpose = $2', [email, purpose]),
+
+    // ----------------------------------------------------------- history
+    listHistory: (uid, limit) =>
+      q('select * from history where user_id = $1 order by created_at desc limit $2', [uid, limit]),
+
+    addHistory: (uid, { kind, before, after }) =>
+      one(
+        'insert into history (user_id, kind, before, after) values ($1, $2, $3, $4) returning *',
+        [uid, kind, before, after],
+      ),
+
+    deleteHistory: async (uid, id) =>
+      (await q('delete from history where id = $1 and user_id = $2 returning id', [id, uid]))
+        .length > 0,
+
+    clearHistory: (uid) => q('delete from history where user_id = $1', [uid]),
+
+    // ------------------------------------------------------------- notes
+    listNotes: (uid, { view, tag, folder, q: text, sort }) => {
       const where = {
         trash: 'deleted_at is not null',
         archive: 'deleted_at is null and archived',
         pinned: 'deleted_at is null and pinned and not archived',
         all: 'deleted_at is null and not archived',
       }[view];
-      const params = [];
-      let cond = where;
+      const params = [uid];
+      let cond = `user_id = $1 and ${where}`;
       if (tag) {
         params.push(tag);
         cond += ` and $${params.length} = any(tags)`;
@@ -127,61 +207,73 @@ function sqlRepo(sql) {
       return q(`select * from notes where ${cond} order by ${pinFirst}${by} desc limit 500`, params);
     },
 
-    findNoteBySourceKey: async (key) =>
-      (await q('select * from notes where source_key = $1', [key]))[0] ?? null,
+    findNoteBySourceKey: (uid, key) =>
+      one('select * from notes where user_id = $1 and source_key = $2', [uid, key]),
 
-    createNote: async (fields) => {
+    createNote: (uid, fields) => {
       const cols = NOTE_FIELDS.filter((c) => fields[c] !== undefined);
       const vals = cols.map((c) => fields[c]);
-      const text = cols.length
-        ? `insert into notes (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning *`
-        : 'insert into notes default values returning *';
-      return (await q(text, vals))[0];
-    },
-
-    updateNote: async (id, patch) => {
-      const cols = NOTE_FIELDS.filter((c) => patch[c] !== undefined);
-      const sets = cols.map((c, i) => `${c} = $${i + 2}`);
-      sets.push('updated_at = now()');
-      const rows = await q(
-        `update notes set ${sets.join(', ')} where id = $1 returning *`,
-        [id, ...cols.map((c) => patch[c])],
+      return one(
+        `insert into notes (user_id${cols.map((c) => `, ${c}`).join('')})
+         values ($1${cols.map((_, i) => `, $${i + 2}`).join('')}) returning *`,
+        [uid, ...vals],
       );
-      return rows[0] ?? null;
     },
 
-    setTrashed: async (id, trashed) =>
+    updateNote: (uid, id, patch) => {
+      const cols = NOTE_FIELDS.filter((c) => patch[c] !== undefined);
+      const sets = cols.map((c, i) => `${c} = $${i + 3}`);
+      sets.push('updated_at = now()');
+      return one(
+        `update notes set ${sets.join(', ')} where id = $1 and user_id = $2 returning *`,
+        [id, uid, ...cols.map((c) => patch[c])],
+      );
+    },
+
+    setTrashed: (uid, id, trashed) =>
+      one(
+        `update notes set deleted_at = ${trashed ? 'now()' : 'null'}
+         where id = $1 and user_id = $2 returning *`,
+        [id, uid],
+      ),
+
+    purgeNote: async (uid, id) =>
       (
         await q(
-          `update notes set deleted_at = ${trashed ? 'now()' : 'null'} where id = $1 returning *`,
-          [id],
+          'delete from notes where id = $1 and user_id = $2 and deleted_at is not null returning id',
+          [id, uid],
         )
-      )[0] ?? null,
-
-    purgeNote: async (id) =>
-      (await q('delete from notes where id = $1 and deleted_at is not null returning id', [id]))
-        .length > 0,
-
-    listFolders: () =>
-      q(`select f.*, (select count(*)::int from notes n
-           where n.folder_id = f.id and n.deleted_at is null and not n.archived) as count
-         from folders f order by lower(f.name)`),
-
-    getFolder: async (id) => (await q('select * from folders where id = $1', [id]))[0] ?? null,
-
-    findFolderByName: async (name) =>
-      (await q('select * from folders where lower(name) = lower($1)', [name]))[0] ?? null,
-
-    createFolder: async (name) =>
-      (await q('insert into folders (name) values ($1) returning *', [name]))[0],
-
-    renameFolder: async (id, name) =>
-      (await q('update folders set name = $2 where id = $1 returning *', [id, name]))[0] ?? null,
-
-    deleteFolder: async (id) =>
-      (await q('delete from folders where id = $1 returning id', [id])).length > 0,
+      ).length > 0,
 
     purgeOldTrash: () =>
       q(`delete from notes where deleted_at < now() - interval '${TRASH_DAYS} days'`),
+
+    // ----------------------------------------------------------- folders
+    listFolders: (uid) =>
+      q(
+        `select f.*, (select count(*)::int from notes n
+           where n.folder_id = f.id and n.deleted_at is null and not n.archived) as count
+         from folders f where f.user_id = $1 order by lower(f.name)`,
+        [uid],
+      ),
+
+    getFolder: (uid, id) => one('select * from folders where id = $1 and user_id = $2', [id, uid]),
+
+    findFolderByName: (uid, name) =>
+      one('select * from folders where user_id = $1 and lower(name) = lower($2)', [uid, name]),
+
+    createFolder: (uid, name) =>
+      one('insert into folders (user_id, name) values ($1, $2) returning *', [uid, name]),
+
+    renameFolder: (uid, id, name) =>
+      one('update folders set name = $3 where id = $1 and user_id = $2 returning *', [
+        id,
+        uid,
+        name,
+      ]),
+
+    deleteFolder: async (uid, id) =>
+      (await q('delete from folders where id = $1 and user_id = $2 returning id', [id, uid]))
+        .length > 0,
   };
 }

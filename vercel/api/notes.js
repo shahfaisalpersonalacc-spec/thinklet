@@ -47,8 +47,8 @@ function fields(b) {
 }
 
 /** A folder_id must name a folder that exists. */
-async function checkFolder(repo, f) {
-  if (f.folder_id && !(await repo.getFolder(f.folder_id))) {
+async function checkFolder(repo, uid, f) {
+  if (f.folder_id && !(await repo.getFolder(uid, f.folder_id))) {
     throw new HttpError(400, 'That folder no longer exists.');
   }
   return f;
@@ -62,12 +62,12 @@ function found(note) {
 // Changes are announced live ("notes") to the user's other open apps.
 export default route(announcing('notes', {
   GET: async (req) => {
-    requireAuth(req);
+    const uid = requireAuth(req);
     const repo = getRepo();
     const view = req.query?.view ?? 'all';
     if (!VIEWS.includes(view)) throw new HttpError(400, 'Unknown view.');
     await repo.purgeOldTrash();
-    const notes = await repo.listNotes({
+    const notes = await repo.listNotes(uid, {
       view,
       tag: str(req.query?.tag, 'Tag', 30) || undefined,
       folder: req.query?.folder ? id(req.query.folder) : undefined,
@@ -78,31 +78,31 @@ export default route(announcing('notes', {
   },
 
   POST: async (req) => {
-    requireAuth(req);
+    const uid = requireAuth(req);
     const repo = getRepo();
     const action = req.query?.action;
     if (action === 'trash' || action === 'restore') {
-      return found(await repo.setTrashed(id(req.query?.id), action === 'trash'));
+      return found(await repo.setTrashed(uid, id(req.query?.id), action === 'trash'));
     }
     if (action) throw new HttpError(400, 'Unknown action.');
-    const f = await checkFolder(repo, fields(body(req)));
+    const f = await checkFolder(repo, uid, fields(body(req)));
     if (f.source_key) {
-      const existing = await repo.findNoteBySourceKey(f.source_key);
+      const existing = await repo.findNoteBySourceKey(uid, f.source_key);
       if (existing) return { note: existing, existing: true };
     }
-    return { note: await repo.createNote(f) };
+    return { note: await repo.createNote(uid, f) };
   },
 
   PATCH: async (req) => {
-    requireAuth(req);
+    const uid = requireAuth(req);
     const repo = getRepo();
-    const f = await checkFolder(repo, fields(body(req)));
-    return found(await repo.updateNote(id(req.query?.id), f));
+    const f = await checkFolder(repo, uid, fields(body(req)));
+    return found(await repo.updateNote(uid, id(req.query?.id), f));
   },
 
   DELETE: async (req) => {
-    requireAuth(req);
-    if (!(await getRepo().purgeNote(id(req.query?.id)))) {
+    const uid = requireAuth(req);
+    if (!(await getRepo().purgeNote(uid, id(req.query?.id)))) {
       throw new HttpError(404, 'Only notes in the trash can be deleted forever.');
     }
     return { ok: true };
