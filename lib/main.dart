@@ -141,7 +141,7 @@ class _AuthGateState extends State<_AuthGate> {
         _signedIn = r[0] != null;
         _tab = AppTab.values.firstWhere(
           (t) => t.name == r[1],
-          orElse: () => AppTab.write,
+          orElse: () => AppTab.home, // nothing saved yet: start on Home
         );
         _checking = false;
       });
@@ -150,7 +150,12 @@ class _AuthGateState extends State<_AuthGate> {
 
   void _onSignedIn(String token, DateTime expiresAt) {
     Session.save(token, expiresAt);
-    setState(() => _signedIn = true);
+    setState(() {
+      _signedIn = true;
+      // A fresh sign-in starts on Home, unless text typed before the
+      // sign-in expired is waiting on Write.
+      _tab = _draft.trim().isEmpty ? AppTab.home : AppTab.write;
+    });
   }
 
   void _signOut(String draft) {

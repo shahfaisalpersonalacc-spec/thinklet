@@ -266,7 +266,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844); // phone
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
+    // Already signed in: reopen on Write, as most tests expect.
+    SharedPreferences.setMockInitialValues(
+      signedIn ? {'thinklet.tab': 'write'} : {},
+    );
     server = FakeBackend();
     final api = ApiClient(
       base: 'https://thinklet.test/api',
@@ -293,7 +296,7 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await settle(tester);
     expect(find.text('Welcome back'), findsNothing);
-    expect(find.text('YOUR LINE'), findsOneWidget);
+    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget); // sign-in opens Home
     expect(find.bySemanticsLabel('Notes'), findsOneWidget); // header switch
     // Remembered on this device.
     final prefs = await SharedPreferences.getInstance();
@@ -342,7 +345,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), FakeBackend.code);
     await settle(tester);
-    expect(find.text('YOUR LINE'), findsOneWidget); // signed in
+    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget); // signed in: Home
     expect(server.accounts['new@example.com']!.verified, isTrue);
     expect(server.usernames['new_user'], 'new@example.com');
   });
@@ -365,7 +368,7 @@ void main() {
     expect(find.textContaining('zed@example.com'), findsOneWidget);
     await tester.enterText(find.byType(TextField), FakeBackend.code);
     await settle(tester);
-    expect(find.text('YOUR LINE'), findsOneWidget);
+    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget);
   });
 
   testWidgets('unconfirmed sign-in goes to the code; forgot password resets', (
@@ -402,7 +405,7 @@ void main() {
     await tester.enterText(fields.at(2), 'brandnewpass');
     await tester.tap(find.text('Save and sign in'));
     await settle(tester);
-    expect(find.text('YOUR LINE'), findsOneWidget);
+    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget);
     expect(server.accounts['ali@example.com']!.password, 'brandnewpass');
   });
 
@@ -840,7 +843,7 @@ void main() {
     tester,
   ) async {
     await start(tester, signedIn: true);
-    expect(find.text('YOUR LINE'), findsOneWidget); // first visit: Write
+    expect(find.text('YOUR LINE'), findsOneWidget); // last tab: Write
     await tester.tap(find.bySemanticsLabel('Notes'));
     await settle(tester);
 
