@@ -1,0 +1,247 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'theme.dart';
+import 'widgets/common.dart';
+
+/// One piece of a post: plain text, or a code block (with its language
+/// label from ```lang, if any).
+class PostPart {
+  const PostPart.text(this.text) : code = false, lang = '';
+  const PostPart.code(this.text, {this.lang = ''}) : code = true;
+  final String text;
+  final bool code;
+  final String lang;
+}
+
+final _fence = RegExp(r'```([^\n`]*)\n?([\s\S]*?)(?:```|$)');
+
+// First line of a pasted command or snippet.
+final _codeStart = RegExp(
+  r'^(curl |wget |http |https?://\S+\s*$|(GET|POST|PUT|PATCH|DELETE) /|\$ |'
+  r'npm |npx |yarn |pnpm |git |flutter |dart |docker |kubectl |pip |python |'
+  r'node |SELECT |INSERT |UPDATE |CREATE |import |export |const |let |var |'
+  r'function |class |def |fn |func |package |#include|<\?php|<!DOCTYPE|<html|'
+  r'[{\[]\s*$|[{\[]\s*")',
+  caseSensitive: false,
+);
+
+/// Whether a whole post (with no ``` fences) reads like code or a command:
+/// it starts like one, or several lines are indented or end in ; { } ,
+bool looksLikeCode(String s) {
+  final t = s.trimLeft();
+  if (_codeStart.hasMatch(t)) return true;
+  final lines = s.split('\n').where((l) => l.trim().isNotEmpty).toList();
+  if (lines.length < 3) return false;
+  final codey = lines
+      .where(
+        (l) =>
+            l.startsWith('  ') ||
+            l.startsWith('\t') ||
+            RegExp(r'[;{}]\s*$|\\\s*$').hasMatch(l),
+      )
+      .length;
+  return codey >= 2 && codey * 2 >= lines.length;
+}
+
+/// Splits a post into text and code parts. ```fenced``` blocks are code (an
+/// unclosed fence runs to the end); a post with no fences that looks like
+/// code is one code block.
+List<PostPart> postParts(String body) {
+  if (!body.contains('```')) {
+    return [looksLikeCode(body) ? PostPart.code(body) : PostPart.text(body)];
+  }
+  final parts = <PostPart>[];
+  var at = 0;
+  for (final m in _fence.allMatches(body)) {
+    final before = body.substring(at, m.start).trim();
+    if (before.isNotEmpty) parts.add(PostPart.text(before));
+    final code = m.group(2)!.replaceFirst(RegExp(r'\n$'), '');
+    if (code.trim().isNotEmpty) {
+      parts.add(PostPart.code(code, lang: m.group(1)!.trim()));
+    }
+    at = m.end;
+  }
+  final rest = body.substring(at).trim();
+  if (rest.isNotEmpty) parts.add(PostPart.text(rest));
+  return parts;
+}
+
+/// Monospace style for code.
+TextStyle mono({double size = 13, Color? color}) => TextStyle(
+  fontFamily: 'RobotoMono',
+  fontFamilyFallback: const ['monospace'],
+  fontSize: size,
+  height: 1.55,
+  color: color ?? TC.ink,
+);
+
+/// A post's text and code blocks. Long posts show the first [collapsedLines]
+/// lines with "Show more".
+class PostBody extends StatefulWidget {
+  const PostBody(this.body, {super.key, this.collapsedLines = 14});
+  final String body;
+  final int collapsedLines;
+
+  @override
+  State<PostBody> createState() => _PostBodyState();
+}
+
+class _PostBodyState extends State<PostBody> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = '\n'.allMatches(widget.body).length + 1;
+    final long = lines > widget.collapsedLines;
+    final shown = !long || _expanded
+        ? widget.body
+        : widget.body.split('\n').take(widget.collapsedLines).join('\n');
+    final parts = postParts(shown);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, p) in parts.indexed) ...[
+          if (i > 0) const SizedBox(height: 8),
+          p.code
+              ? CodeBlock(p.text, lang: p.lang)
+              : Text(p.text, style: inter(size: 15, height: 1.55)),
+        ],
+        if (long)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Pressable(
+              onTap: () => setState(() => _expanded = !_expanded),
+              label: _expanded ? 'Show less' : 'Show more',
+              radius: 12,
+              lift: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: ExcludeSemantics(
+                  child: Text(
+                    _expanded ? 'Show less' : 'Show more ($lines lines)',
+                    style: inter(
+                      size: 13,
+                      weight: FontWeight.w800,
+                      color: TC.berryD,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A code block: monospace, whitespace kept, long lines scroll sideways,
+/// and its own Copy button.
+class CodeBlock extends StatefulWidget {
+  const CodeBlock(this.code, {super.key, this.lang = ''});
+  final String code;
+  final String lang;
+
+  @override
+  State<CodeBlock> createState() => _CodeBlockState();
+}
+
+class _CodeBlockState extends State<CodeBlock> {
+  bool _copied = false;
+  Timer? _t;
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _copy() {
+    Clipboard.setData(ClipboardData(text: widget.code));
+    setState(() => _copied = true);
+    _t?.cancel();
+    _t = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.lang.isNotEmpty
+        ? widget.lang.toUpperCase()
+        : (widget.code.trimLeft().toLowerCase().startsWith('curl ')
+              ? 'CURL'
+              : 'CODE');
+    return Container(
+      decoration: BoxDecoration(
+        color: TC.track,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: TC.line, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 12, right: 2),
+            child: Row(
+              children: [
+                Icon(Icons.code_rounded, size: 15, color: TC.muted),
+                const SizedBox(width: 6),
+                Expanded(child: Text(label, style: capsLabel())),
+                Pressable(
+                  onTap: _copy,
+                  label: _copied ? 'Copied' : 'Copy code',
+                  radius: 18,
+                  lift: false,
+                  child: SizedBox(
+                    height: 36,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: ExcludeSemantics(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _copied
+                                  ? Icons.check_rounded
+                                  : Icons.copy_rounded,
+                              size: 14,
+                              color: TC.berryD,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              _copied ? 'Copied' : 'Copy',
+                              style: inter(
+                                size: 12,
+                                weight: FontWeight.w800,
+                                color: TC.berryD,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1.5, color: TC.line),
+          Scrollbar(
+            controller: _scroll,
+            child: SingleChildScrollView(
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: SelectableText(widget.code, style: mono()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

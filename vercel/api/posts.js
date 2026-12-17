@@ -1,6 +1,6 @@
 // The Home wall: short text posts every signed-in user can see.
 // GET    /api/posts?before=<iso>   newest first, 50 at a time
-// POST   /api/posts {body}         share a post (1 per 10 s per user)
+// POST   /api/posts {body}         share a post, up to 5000 chars (1 per 10 s)
 // DELETE /api/posts?id=…           your own post (the owner can delete any)
 // New and deleted posts are announced live to everyone ("posts").
 import { legacyAccount, requireAuth } from '../lib/auth.js';
@@ -8,7 +8,7 @@ import { getRepo } from '../lib/db.js';
 import { HttpError, body, id, route, str } from '../lib/http.js';
 import { announcing } from '../lib/realtime.js';
 
-const MAX_LENGTH = 1000;
+const MAX_LENGTH = 5000; // room for code and curl commands
 const WAIT_SECONDS = 10;
 
 /** Shown as the author: the part of the email before "@" (never the whole
@@ -48,8 +48,11 @@ export default route(
       POST: async (req) => {
         const uid = requireAuth(req);
         const repo = getRepo();
-        const text = str(body(req).body, 'Post', MAX_LENGTH, { required: true }).trim();
-        if (!text) throw new HttpError(400, 'Write something to share.');
+        const raw = str(body(req).body, 'Post', MAX_LENGTH, { required: true });
+        // One line: trimmed. Several (code, curl): indentation is kept; only
+        // blank lines before and spaces after are dropped.
+        const text = raw.includes('\n') ? raw.replace(/^(\s*\n)+/, '').trimEnd() : raw.trim();
+        if (!text.trim()) throw new HttpError(400, 'Write something to share.');
         const last = await repo.lastPost(uid);
         if (last && Date.now() - new Date(last.created_at).getTime() < WAIT_SECONDS * 1000) {
           throw new HttpError(429, 'Wait a few seconds before posting again.');

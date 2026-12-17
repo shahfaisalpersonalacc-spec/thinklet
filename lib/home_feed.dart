@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'notes/note.dart' show ago;
 import 'theme.dart';
+import 'post_body.dart';
 import 'widgets/common.dart';
 
 /// The Home tab: a wall where every signed-in user can share a text message.
@@ -21,7 +22,10 @@ class HomeFeed extends StatefulWidget {
 }
 
 class HomeFeedState extends State<HomeFeed> {
-  static const maxLength = 1000;
+  static const maxLength = 5000; // room for code and curl commands
+
+  /// Share box in Code mode: monospace, and posted as a code block.
+  bool _codeMode = false;
   static const pageSize = 50; // the server's page size
 
   final _text = TextEditingController();
@@ -101,9 +105,21 @@ class HomeFeedState extends State<HomeFeed> {
     });
   }
 
+  /// What gets posted: in Code mode the text goes inside ``` fences (unless
+  /// it already has them), so it shows as a code block for everyone.
+  String get _outgoing {
+    final raw = _text.text;
+    if (!_codeMode || raw.contains('```')) return raw;
+    return '```\n${raw.replaceFirst(RegExp(r'^(\s*\n)+'), '').trimRight()}\n```';
+  }
+
   Future<void> _share() async {
-    final text = _text.text.trim();
-    if (text.isEmpty || _posting) return;
+    final text = _outgoing;
+    if (text.trim().isEmpty || _posting) return;
+    if (text.length > maxLength) {
+      setState(() => _postError = 'Too long: $maxLength characters at most.');
+      return;
+    }
     setState(() {
       _posting = true;
       _postError = null;
@@ -236,28 +252,94 @@ class HomeFeedState extends State<HomeFeed> {
   );
 
   Widget _composer() {
-    final length = _text.text.trim().length;
-    final canShare = length > 0 && !_posting;
+    final length = _outgoing.length;
+    final canShare = _text.text.trim().isNotEmpty && !_posting;
     return PanelCard(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('SHARE WITH EVERYONE', style: capsLabel()),
+          Row(
+            children: [
+              Expanded(child: Text('SHARE WITH EVERYONE', style: capsLabel())),
+              // </> Code: post as a code block (snippets, curl, JSON…).
+              Semantics(
+                selected: _codeMode,
+                child: Pressable(
+                  onTap: () => setState(() => _codeMode = !_codeMode),
+                  label: _codeMode ? 'Code on' : 'Code off',
+                  radius: 16,
+                  lift: false,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: _codeMode ? TC.berryT : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: _codeMode ? TC.berryT : TC.line,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: ExcludeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.code_rounded,
+                            size: 16,
+                            color: _codeMode ? TC.berryD : TC.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Code',
+                            style: inter(
+                              size: 13,
+                              weight: FontWeight.w800,
+                              color: _codeMode ? TC.berryD : TC.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
-          Semantics(
-            label: 'Your post',
-            child: TextField(
-              controller: _text,
-              minLines: 2,
-              maxLines: 6,
-              maxLength: maxLength,
-              style: inter(size: 16, height: 1.5),
-              cursorColor: TC.berry,
-              decoration: InputDecoration.collapsed(
-                hintText: 'Share a thought, a tip, a line you like…',
-                hintStyle: inter(size: 16, color: TC.muted),
-              ).copyWith(counterText: ''),
+          Container(
+            width: double.infinity,
+            padding: _codeMode
+                ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+                : EdgeInsets.zero,
+            decoration: _codeMode
+                ? BoxDecoration(
+                    color: TC.track,
+                    borderRadius: BorderRadius.circular(12),
+                  )
+                : null,
+            child: Semantics(
+              label: 'Your post',
+              child: TextField(
+                controller: _text,
+                minLines: _codeMode ? 4 : 2,
+                maxLines: _codeMode ? 14 : 8,
+                keyboardType: TextInputType.multiline,
+                style: _codeMode
+                    ? mono(size: 13.5)
+                    : inter(size: 16, height: 1.5),
+                cursorColor: TC.berry,
+                decoration: InputDecoration.collapsed(
+                  hintText: _codeMode
+                      ? 'Paste code, a curl command, JSON…'
+                      : 'Share a thought, a tip, or paste code / curl…',
+                  hintStyle: _codeMode
+                      ? mono(size: 13.5, color: TC.muted)
+                      : inter(size: 16, color: TC.muted),
+                ),
+              ),
             ),
           ),
           if (_postError != null) ...[
@@ -270,7 +352,10 @@ class HomeFeedState extends State<HomeFeed> {
               Expanded(
                 child: Text(
                   '$length / $maxLength',
-                  style: inter(size: 13, color: TC.muted),
+                  style: inter(
+                    size: 13,
+                    color: length > maxLength ? TC.roseD : TC.muted,
+                  ),
                 ),
               ),
               SizedBox(
@@ -334,7 +419,7 @@ class HomeFeedState extends State<HomeFeed> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(44, 6, 8, 2),
-            child: Text(p.body, style: inter(size: 15, height: 1.55)),
+            child: PostBody(p.body), // text, ```code```, curl…
           ),
           Padding(
             padding: const EdgeInsets.only(left: 36),

@@ -526,7 +526,7 @@ test('posts: everyone sees the wall; author is the name before @', async () => {
 test('posts: empty, too long and too fast are refused; owner can delete any', async () => {
   const ali = await userToken('ali@example.com');
   assert.equal((await call(posts, { method: 'POST', token: ali.t, body: { body: '   ' } })).status, 400);
-  assert.equal((await call(posts, { method: 'POST', token: ali.t, body: { body: 'x'.repeat(1001) } })).status, 400);
+  assert.equal((await call(posts, { method: 'POST', token: ali.t, body: { body: 'x'.repeat(5001) } })).status, 400);
   const first = await call(posts, { method: 'POST', token: ali.t, body: { body: 'one' } });
   assert.equal((await call(posts, { method: 'POST', token: ali.t, body: { body: 'two' } })).status, 429);
   assert.equal((await call(posts, { token: null })).status, 401);
@@ -536,4 +536,14 @@ test('posts: empty, too long and too fast are refused; owner can delete any', as
   const list = (await call(posts, { token: owner.t })).body.posts;
   assert.equal(list[0].can_delete, true);
   assert.equal((await call(posts, { method: 'DELETE', token: owner.t, query: { id: first.body.post.id } })).status, 200);
+});
+
+test('posts: code keeps its indentation; 5000 characters allowed', async () => {
+  const ali = await userToken('ali@example.com');
+  const code = '\n\nfunction hi() {\n    return 1;\n}\n   ';
+  const r = await call(posts, { method: 'POST', token: ali.t, body: { body: code } });
+  assert.equal(r.body.post.body, 'function hi() {\n    return 1;\n}');
+  const sara = await userToken('sara@example.com');
+  const long = await call(posts, { method: 'POST', token: sara.t, body: { body: 'y'.repeat(5000) } });
+  assert.equal(long.status, 200);
 });

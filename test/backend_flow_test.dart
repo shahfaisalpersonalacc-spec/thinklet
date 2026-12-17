@@ -607,7 +607,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField), '  Hello from Thinklet  ');
     await settle(tester);
-    expect(find.text('19 / 1000'), findsOneWidget); // counts trimmed text
+    expect(find.text('23 / 5000'), findsOneWidget);
     await tester.tap(find.text('Share'));
     await settle(tester);
     expect(server.posts.last['body'], 'Hello from Thinklet');
@@ -625,6 +625,16 @@ void main() {
     await settle(tester);
     expect(server.posts.map((p) => p['id']), ['p0']);
     expect(find.text('Hello from Thinklet'), findsNothing);
+
+    // Code mode: posted as a code block (``` fences), shown monospace.
+    await tester.tap(find.bySemanticsLabel('Code off'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'curl https://x.dev\n  -d a=1');
+    await settle(tester);
+    await tester.tap(find.text('Share'));
+    await settle(tester);
+    expect(server.posts.last['body'], '```\ncurl https://x.dev\n  -d a=1\n```');
+    expect(find.text('CURL'), findsOneWidget);
 
     // Reopens on Home next time (the tab is remembered).
     final prefs = await SharedPreferences.getInstance();
