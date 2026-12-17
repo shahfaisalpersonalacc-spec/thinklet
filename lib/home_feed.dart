@@ -487,44 +487,52 @@ class HomeFeedState extends State<HomeFeed> {
               ),
               const SizedBox(width: 6),
               Text('· ${ago(p.at)}', style: inter(size: 12, color: TC.muted)),
+              const Spacer(),
+              // Save to notes sits top right, beside the name.
+              _action(
+                _saved.contains(p.id)
+                    ? 'Saved'
+                    : _saving.contains(p.id)
+                    ? 'Saving…'
+                    : 'Save',
+                _saved.contains(p.id)
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_add_outlined,
+                () => _saveToNotes(p),
+                color: _saved.contains(p.id) ? TC.berryD : null,
+                semantics: 'Save post by ${p.author} to notes',
+              ),
             ],
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(44, 6, 8, 2),
+            padding: const EdgeInsets.fromLTRB(0, 10, 8, 4), // full width
             child: PostBody(p.body), // text, ```code```, curl…
           ),
-          Padding(
-            padding: const EdgeInsets.only(left: 36),
-            child: Wrap(
-              children: [
-                _action(
-                  _copied == p.id ? 'Copied' : 'Copy',
-                  _copied == p.id ? Icons.check_rounded : Icons.copy_rounded,
-                  () => _copy(p),
-                  semantics: 'Copy post by ${p.author}',
-                ),
-                _action(
-                  _saved.contains(p.id)
-                      ? 'Saved'
-                      : _saving.contains(p.id)
-                      ? 'Saving…'
-                      : 'Save to notes',
-                  _saved.contains(p.id)
-                      ? Icons.bookmark_rounded
-                      : Icons.bookmark_add_outlined,
-                  () => _saveToNotes(p),
-                  color: _saved.contains(p.id) ? TC.berryD : null,
-                  semantics: 'Save post by ${p.author} to notes',
-                ),
-                if (p.canDelete)
+          // One line on every screen: shrinks a little rather than wrapping.
+          // Shifted left so the first icon lines up with the text above.
+          Transform.translate(
+            offset: const Offset(-8, 0),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
                   _action(
-                    'Delete',
-                    Icons.delete_outline_rounded,
-                    () => _delete(p),
-                    color: TC.roseD,
-                    semantics: 'Delete post by ${p.author}',
+                    _copied == p.id ? 'Copied' : 'Copy',
+                    _copied == p.id ? Icons.check_rounded : Icons.copy_rounded,
+                    () => _copy(p),
+                    semantics: 'Copy post by ${p.author}',
                   ),
-              ],
+                  if (p.canDelete)
+                    _action(
+                      'Delete',
+                      Icons.delete_outline_rounded,
+                      () => _delete(p),
+                      color: TC.roseD,
+                      semantics: 'Delete post by ${p.author}',
+                    ),
+                ],
+              ),
             ),
           ),
         ],
