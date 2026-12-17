@@ -336,7 +336,8 @@ void main() {
     server.notes.single
       ..['title'] = 'Plan v2'
       ..['updated_at'] = '2026-11-20T11:00:00.000Z';
-    await tester.tap(find.bySemanticsLabel('Reload notes'));
+    // Pull the list down to refresh (live sync does this by itself).
+    await tester.fling(find.text('Plan'), const Offset(0, 400), 1500);
     await settle(tester);
     expect(find.text('Plan v2'), findsOneWidget);
 
@@ -408,6 +409,44 @@ void main() {
     expect(server.folders, isEmpty);
     expect(server.notes.single['title'], 'Meeting');
     expect(find.text('Meeting'), findsOneWidget); // back in All notes
+  });
+
+  testWidgets('notes: list or two-column grid, remembered', (tester) async {
+    await start(tester, signedIn: true);
+    for (final t in ['One', 'Two', 'Three']) {
+      server.notes.add({
+        'id': t,
+        'title': t,
+        'body': 'body of $t',
+        'color': 'none',
+        'tags': <String>[],
+        'pinned': false,
+        'archived': false,
+        'checklist': false,
+        'source': null,
+        'source_key': null,
+        'folder_id': null,
+        'created_at': '2026-11-20T10:00:00.000Z',
+        'updated_at': '2026-11-20T10:00:00.000Z',
+        'deleted_at': null,
+      });
+    }
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+    double x(String t) => tester.getTopLeft(find.text(t)).dx;
+    expect(x('One'), x('Two')); // list: one under the other
+
+    await tester.tap(find.byTooltip('Show as grid'));
+    await settle(tester);
+    expect(x('Two'), greaterThan(x('One') + 100)); // side by side
+    expect(x('Three'), x('One')); // next row, left column
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('thinklet.notesLayout'), 'grid');
+
+    await tester.tap(find.byTooltip('Show as list'));
+    await settle(tester);
+    expect(x('One'), x('Two'));
+    expect(prefs.getString('thinklet.notesLayout'), 'list');
   });
 
   testWidgets('an empty new note is thrown away on close', (tester) async {

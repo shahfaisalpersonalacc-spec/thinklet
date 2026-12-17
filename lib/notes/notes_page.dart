@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
 import '../theme.dart';
@@ -116,11 +117,31 @@ class NotesPageState extends State<NotesPage> {
 
   Note? _open; // note in the editor
 
+  /// Cards one per row (list) or in two columns (grid); remembered.
+  bool _grid = false;
+  static const _layoutKey = 'thinklet.notesLayout';
+
+  Future<void> _loadLayout() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (mounted) setState(() => _grid = p.getString(_layoutKey) == 'grid');
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLayout() async {
+    setState(() => _grid = !_grid);
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(_layoutKey, _grid ? 'grid' : 'list');
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
     _load();
     _loadFolders();
+    _loadLayout();
   }
 
   Future<void> _loadFolders() async {
@@ -560,7 +581,7 @@ class NotesPageState extends State<NotesPage> {
               _newFolder,
             ),
             const SizedBox(width: 8),
-            _reloadButton(),
+            _layoutButton(),
             const SizedBox(width: 8),
             _sortMenu(),
           ],
@@ -656,34 +677,11 @@ class NotesPageState extends State<NotesPage> {
         child: RoundIconButton(icon: icon, label: label, onTap: onTap),
       );
 
-  /// Fetch notes again (e.g. changed on another device). Spins while loading.
-  Widget _reloadButton() => Tooltip(
-    message: 'Reload notes',
-    child: Pressable(
-      onTap: _loading ? () {} : _reload,
-      label: 'Reload notes',
-      radius: 22,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: TC.card,
-          border: Border.all(color: TC.line, width: 1.5),
-        ),
-        alignment: Alignment.center,
-        child: _loading
-            ? SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: TC.berry,
-                ),
-              )
-            : Icon(Icons.refresh_rounded, size: 18, color: TC.ink),
-      ),
-    ),
+  /// List / grid switch: shows the layout you'll switch to.
+  Widget _layoutButton() => _roundButton(
+    _grid ? 'Show as list' : 'Show as grid',
+    _grid ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+    _toggleLayout,
   );
 
   Widget _sortMenu() {
@@ -958,12 +956,43 @@ class NotesPageState extends State<NotesPage> {
         ),
       );
     }
+    // Room under the last card for the floating New note button.
+    final bottom = widget.wide ? 16.0 : 84.0;
+    if (_grid) {
+      Widget column(int start) => Column(
+        children: [
+          for (var i = start; i < _notes.length; i += 2)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Rise(
+                delay: Duration(milliseconds: 40 * math.min(i, 6)),
+                child: _card(_notes[i], grid: true),
+              ),
+            ),
+        ],
+      );
+      return RefreshIndicator(
+        color: TC.berry,
+        onRefresh: _reload,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.only(bottom: bottom),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: column(0)),
+              const SizedBox(width: 10),
+              Expanded(child: column(1)),
+            ],
+          ),
+        ),
+      );
+    }
     return RefreshIndicator(
       color: TC.berry,
-      onRefresh: _load,
+      onRefresh: _reload,
       child: ListView.separated(
-        // Room under the last card for the floating New note button.
-        padding: EdgeInsets.only(bottom: widget.wide ? 16 : 84),
+        padding: EdgeInsets.only(bottom: bottom),
         itemCount: _notes.length,
         separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (_, i) => Rise(
@@ -987,7 +1016,7 @@ class NotesPageState extends State<NotesPage> {
         : from + ago(n.updatedAt);
   }
 
-  Widget _card(Note n) {
+  Widget _card(Note n, {bool grid = false}) {
     final bg = n.colorValue;
     final selected = _open?.id == n.id;
     final items = n.checklist ? ChecklistItem.parse(n.body) : const [];
@@ -1013,7 +1042,7 @@ class NotesPageState extends State<NotesPage> {
         ),
         if (n.checklist && items.isNotEmpty) ...[
           const SizedBox(height: 8),
-          for (final i in items.take(3))
+          for (final i in items.take(grid ? 6 : 3))
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(
@@ -1054,19 +1083,17 @@ class NotesPageState extends State<NotesPage> {
           const SizedBox(height: 8),
           Text(
             n.body,
-            maxLines: 2,
+            maxLines: grid ? 8 : 2,
             overflow: TextOverflow.ellipsis,
             style: inter(size: 14, height: 1.5),
           ),
         ],
         const SizedBox(height: 8),
-        // Tags on the left, date pinned to the right edge (both shrink to
-        // fit; with no tags the date still sits on the right).
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Flexible(
+        if (grid) ...[
+          // Narrow card: tags, then the date on its own line.
+          if (n.tags.isNotEmpty || (_folder == null && n.folderId != null))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
               child: Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -1079,32 +1106,62 @@ class NotesPageState extends State<NotesPage> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                _meta(n),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: inter(size: 12, color: TC.muted),
+          Text(
+            _meta(n),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: inter(size: 12, color: TC.muted),
+          ),
+        ] else
+          // Tags on the left, date pinned to the right edge (both shrink to
+          // fit; with no tags the date still sits on the right).
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    // Which folder (not needed while looking inside it).
+                    if (_folder == null)
+                      if (_folderById(n.folderId) case final f?)
+                        _tagPill(f.name, icon: Icons.folder_outlined),
+                    for (final t in n.tags) _tagPill('#$t'),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  _meta(n),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: inter(size: 12, color: TC.muted),
+                ),
+              ),
+            ],
+          ),
         if (n.trashed) ...[
           const SizedBox(height: 12),
-          Row(
+          Flex(
+            // Grid cards are narrow: the two buttons go one above the other.
+            direction: grid ? Axis.vertical : Axis.horizontal,
             children: [
-              Expanded(
-                child: GhostButton(
+              _flexOrFull(
+                grid,
+                GhostButton(
                   label: 'Restore',
                   onTap: () => _restore(n),
                   height: 44,
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Pressable(
+              const SizedBox(width: 8, height: 8),
+              _flexOrFull(
+                grid,
+                Pressable(
                   onTap: () => _deleteForever(n),
                   label: 'Delete forever',
                   radius: 22,
@@ -1117,7 +1174,7 @@ class NotesPageState extends State<NotesPage> {
                     ),
                     child: ExcludeSemantics(
                       child: Text(
-                        'Delete forever',
+                        grid ? 'Delete' : 'Delete forever',
                         style: inter(
                           size: 14,
                           weight: FontWeight.w800,
@@ -1157,6 +1214,11 @@ class NotesPageState extends State<NotesPage> {
       child: card,
     );
   }
+
+  /// Side by side (list): share the row; stacked (grid): full width.
+  static Widget _flexOrFull(bool grid, Widget child) => grid
+      ? SizedBox(width: double.infinity, child: child)
+      : Expanded(child: child);
 
   /// Small soft pill on a card: "#work", or a folder name with its icon.
   Widget _tagPill(String text, {IconData? icon}) => Container(
