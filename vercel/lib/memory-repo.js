@@ -2,7 +2,7 @@
 // Used by the backend tests and the local dev server (no database needed).
 
 import { randomUUID } from 'node:crypto';
-import { HISTORY_DAYS, NOTE_FIELDS, TRASH_DAYS } from './db.js';
+import { HISTORY_DAYS, NOTE_FIELDS, POST_DAYS, TRASH_DAYS } from './db.js';
 
 export function memoryRepo({ now = () => new Date() } = {}) {
   const users = [];
@@ -203,6 +203,13 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       const p = { id: randomUUID(), user_id: uid, author, body: text, created_at: new Date() };
       posts.push(p);
       return { ...p };
+    },
+
+    purgeOldPosts: async () => {
+      const cutoff = Date.now() - POST_DAYS * 24 * 60 * 60 * 1000; // posts use real time
+      for (let i = posts.length - 1; i >= 0; i--) {
+        if (posts[i].created_at < cutoff) posts.splice(i, 1);
+      }
     },
 
     lastPost: async (uid) => {

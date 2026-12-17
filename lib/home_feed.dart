@@ -10,12 +10,21 @@ import 'post_body.dart';
 import 'widgets/common.dart';
 
 /// The Home tab: a wall where every signed-in user can share a text message.
-/// Newest first; new posts arrive live (see [liveRefresh]).
+/// Newest first; new posts arrive live (see [liveRefresh]). Older posts load
+/// as you scroll; the server keeps the last 30 days.
 class HomeFeed extends StatefulWidget {
-  const HomeFeed({super.key, required this.api, required this.onAuthExpired});
+  const HomeFeed({
+    super.key,
+    required this.api,
+    required this.onAuthExpired,
+    this.onSavedToNotes,
+  });
 
   final ApiClient api;
   final VoidCallback onAuthExpired;
+
+  /// A post was saved as a note (so the Notes tab can refresh).
+  final VoidCallback? onSavedToNotes;
 
   @override
   State<HomeFeed> createState() => HomeFeedState();
@@ -24,12 +33,17 @@ class HomeFeed extends StatefulWidget {
 class HomeFeedState extends State<HomeFeed> {
   static const maxLength = 5000; // room for code and curl commands
 
-  /// Share box in Code mode: monospace, and posted as a code block.
+  /// Code mode: a message box plus a monospace code box; the code is posted
+  /// as a code block under the message.
   bool _codeMode = false;
   static const pageSize = 50; // the server's page size
 
   final _text = TextEditingController();
+  final _code = TextEditingController();
+  final _scroll = ScrollController();
   List<Post> _posts = const [];
+  final _saved = <String>{}; // posts saved to notes this session
+  final _saving = <String>{};
   bool _loading = true;
   bool _posting = false;
   bool _more = false; // a full page came back: there may be older posts
@@ -43,12 +57,16 @@ class HomeFeedState extends State<HomeFeed> {
   void initState() {
     super.initState();
     _text.addListener(() => setState(() {}));
+    _code.addListener(() => setState(() {}));
+    _scroll.addListener(_maybeLoadMore);
     _load();
   }
 
   @override
   void dispose() {
     _text.dispose();
+    _code.dispose();
+    _scroll.dispose();
     _copyTimer?.cancel();
     _liveDebounce?.cancel();
     super.dispose();
@@ -91,6 +109,13 @@ class HomeFeedState extends State<HomeFeed> {
     });
   }
 
+  /// Infinite scroll: fetch older posts when near the bottom.
+  void _maybeLoadMore() {
+    if (_more && !_loadingMore && _scroll.position.extentAfter < 600) {
+      _loadMore();
+    }
+  }
+
   Future<void> _loadMore() async {
     if (_loadingMore || _posts.isEmpty) return;
     setState(() => _loadingMore = true);
@@ -101,16 +126,22 @@ class HomeFeedState extends State<HomeFeed> {
       if (older != null) {
         _posts = [..._posts, ...older];
         _more = older.length >= pageSize;
+      } else {
+        _more = false; // failed: stop retrying on every scroll
       }
     });
   }
 
-  /// What gets posted: in Code mode the text goes inside ``` fences (unless
-  /// it already has them), so it shows as a code block for everyone.
+  /// What gets posted: the message, then (in Code mode) the code inside
+  /// ``` fences, so it shows as a code block under the message.
   String get _outgoing {
-    final raw = _text.text;
-    if (!_codeMode || raw.contains('```')) return raw;
-    return '```\n${raw.replaceFirst(RegExp(r'^(\s*\n)+'), '').trimRight()}\n```';
+    final message = _text.text.trim();
+    final code = _codeMode
+        ? _code.text.replaceFirst(RegExp(r'^(\s*\n)+'), '').trimRight()
+        : '';
+    if (code.isEmpty) return message;
+    final block = code.contains('```') ? code : '```\n$code\n```';
+    return message.isEmpty ? block : '$message\n\n$block';
   }
 
   Future<void> _share() async {
@@ -131,6 +162,7 @@ class HomeFeedState extends State<HomeFeed> {
       if (post != null) {
         _posts = [post, ..._posts];
         _text.clear();
+        _code.clear();
       }
     });
   }
@@ -171,6 +203,34 @@ class HomeFeedState extends State<HomeFeed> {
     }
   }
 
+  /// Saves a post as a note (tagged #home). It stays until the user deletes
+  /// it, even after the post leaves the wall. Saving twice reuses the note.
+  Future<void> _saveToNotes(Post p) async {
+    if (_saving.contains(p.id) || _saved.contains(p.id)) return;
+    setState(() => _saving.add(p.id));
+    final note = await _guard(() async {
+      var n = await widget.api.createNote({
+        'title': 'Home post by ${p.author}',
+        'body': p.body,
+        'tags': ['home'],
+        'source_key': 'post-${p.id}',
+      });
+      if (n.trashed) n = await widget.api.restoreNote(n.id); // saved before
+      return n;
+    });
+    if (!mounted) return;
+    setState(() {
+      _saving.remove(p.id);
+      if (note != null) _saved.add(p.id);
+    });
+    if (note != null) {
+      widget.onSavedToNotes?.call();
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('Saved to Notes')));
+    }
+  }
+
   void _copy(Post p) {
     Clipboard.setData(ClipboardData(text: p.body));
     setState(() => _copied = p.id);
@@ -188,6 +248,7 @@ class HomeFeedState extends State<HomeFeed> {
       color: TC.berry,
       onRefresh: _load,
       child: ListView(
+        controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 24),
         children: [
@@ -212,17 +273,18 @@ class HomeFeedState extends State<HomeFeed> {
                   child: _postCard(p),
                 ),
               ),
-            if (_more)
-              Center(
-                child: SizedBox(
-                  width: 220,
-                  child: PillButton(
-                    label: _loadingMore ? 'Loading…' : 'Load older posts',
-                    style: PillStyle.outline,
-                    height: 44,
-                    busy: _loadingMore,
-                    onTap: _loadMore,
-                  ),
+            if (_more || _loadingMore)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: PulseDot()),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'That\'s everything from the last 30 days.',
+                  textAlign: TextAlign.center,
+                  style: inter(size: 13, color: TC.muted),
                 ),
               ),
           ],
@@ -253,7 +315,7 @@ class HomeFeedState extends State<HomeFeed> {
 
   Widget _composer() {
     final length = _outgoing.length;
-    final canShare = _text.text.trim().isNotEmpty && !_posting;
+    final canShare = _outgoing.isNotEmpty && !_posting;
     return PanelCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       child: Column(
@@ -309,39 +371,49 @@ class HomeFeedState extends State<HomeFeed> {
             ],
           ),
           const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: _codeMode
-                ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
-                : EdgeInsets.zero,
-            decoration: _codeMode
-                ? BoxDecoration(
-                    color: TC.track,
-                    borderRadius: BorderRadius.circular(12),
-                  )
-                : null,
-            child: Semantics(
-              label: 'Your post',
-              child: TextField(
-                controller: _text,
-                minLines: _codeMode ? 4 : 2,
-                maxLines: _codeMode ? 14 : 8,
-                keyboardType: TextInputType.multiline,
-                style: _codeMode
-                    ? mono(size: 13.5)
-                    : inter(size: 16, height: 1.5),
-                cursorColor: TC.berry,
-                decoration: InputDecoration.collapsed(
-                  hintText: _codeMode
-                      ? 'Paste code, a curl command, JSON…'
-                      : 'Share a thought, a tip, or paste code / curl…',
-                  hintStyle: _codeMode
-                      ? mono(size: 13.5, color: TC.muted)
-                      : inter(size: 16, color: TC.muted),
-                ),
+          Semantics(
+            label: 'Your post',
+            child: TextField(
+              controller: _text,
+              minLines: _codeMode ? 1 : 2,
+              maxLines: 8,
+              keyboardType: TextInputType.multiline,
+              style: inter(size: 16, height: 1.5),
+              cursorColor: TC.berry,
+              decoration: InputDecoration.collapsed(
+                hintText: _codeMode
+                    ? 'Message (optional): what is this code for?'
+                    : 'Share a thought, a tip, or paste code / curl…',
+                hintStyle: inter(size: 16, color: TC.muted),
               ),
             ),
           ),
+          if (_codeMode) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: BoxDecoration(
+                color: TC.track,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Semantics(
+                label: 'Your code',
+                child: TextField(
+                  controller: _code,
+                  minLines: 4,
+                  maxLines: 14,
+                  keyboardType: TextInputType.multiline,
+                  style: mono(size: 13.5),
+                  cursorColor: TC.berry,
+                  decoration: InputDecoration.collapsed(
+                    hintText: 'Paste code, a curl command, JSON…',
+                    hintStyle: mono(size: 13.5, color: TC.muted),
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (_postError != null) ...[
             const SizedBox(height: 8),
             Text(_postError!, style: inter(size: 13, color: TC.roseD)),
@@ -423,13 +495,26 @@ class HomeFeedState extends State<HomeFeed> {
           ),
           Padding(
             padding: const EdgeInsets.only(left: 36),
-            child: Row(
+            child: Wrap(
               children: [
                 _action(
                   _copied == p.id ? 'Copied' : 'Copy',
                   _copied == p.id ? Icons.check_rounded : Icons.copy_rounded,
                   () => _copy(p),
                   semantics: 'Copy post by ${p.author}',
+                ),
+                _action(
+                  _saved.contains(p.id)
+                      ? 'Saved'
+                      : _saving.contains(p.id)
+                      ? 'Saving…'
+                      : 'Save to notes',
+                  _saved.contains(p.id)
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_add_outlined,
+                  () => _saveToNotes(p),
+                  color: _saved.contains(p.id) ? TC.berryD : null,
+                  semantics: 'Save post by ${p.author} to notes',
                 ),
                 if (p.canDelete)
                   _action(

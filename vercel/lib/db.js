@@ -23,6 +23,8 @@ export const NOTE_FIELDS = [
 export const TRASH_DAYS = 30;
 /** History entries older than this are deleted. */
 export const HISTORY_DAYS = 30;
+/** Home wall posts older than this are deleted. */
+export const POST_DAYS = 30;
 
 let repo;
 
@@ -278,6 +280,9 @@ function sqlRepo(sql) {
         author,
         text,
       ]),
+
+    purgeOldPosts: () =>
+      q(`delete from posts where created_at < now() - interval '${POST_DAYS} days'`),
 
     /** The user's newest post (for the posting rate limit). */
     lastPost: (uid) =>

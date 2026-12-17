@@ -1197,8 +1197,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _homeFeed() =>
-      HomeFeed(key: _homeKey, api: widget.api!, onAuthExpired: _signOut);
+  Widget _homeFeed() => HomeFeed(
+    key: _homeKey,
+    api: widget.api!,
+    onAuthExpired: _signOut,
+    onSavedToNotes: () => _notesKey.currentState?.refresh(),
+  );
 
   /// Wide Notes tab: header, then the list and editor side by side.
   Widget _webNotes() => Center(

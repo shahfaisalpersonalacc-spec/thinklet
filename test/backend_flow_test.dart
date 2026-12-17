@@ -135,7 +135,16 @@ class FakeBackend {
             .where((n) => q['folder'] == null || n['folder_id'] == q['folder']);
         return _json({'notes': list.toList()});
       case ('GET', 'posts'):
-        return _json({'posts': posts.reversed.toList()});
+        // Newest first, 50 a page; ?before=<created_at> for older ones.
+        final before = q['before'];
+        final all = posts.reversed.where(
+          (p) =>
+              before == null ||
+              DateTime.parse(
+                p['created_at'] as String,
+              ).isBefore(DateTime.parse(before)),
+        );
+        return _json({'posts': all.take(50).toList()});
       case ('POST', 'posts'):
         final p = {
           'id': 'p${++_id}',
@@ -607,7 +616,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField), '  Hello from Thinklet  ');
     await settle(tester);
-    expect(find.text('23 / 5000'), findsOneWidget);
+    expect(find.text('19 / 5000'), findsOneWidget);
     await tester.tap(find.text('Share'));
     await settle(tester);
     expect(server.posts.last['body'], 'Hello from Thinklet');
@@ -626,19 +635,85 @@ void main() {
     expect(server.posts.map((p) => p['id']), ['p0']);
     expect(find.text('Hello from Thinklet'), findsNothing);
 
-    // Code mode: posted as a code block (``` fences), shown monospace.
+    // Code mode: a message box and a code box; the code goes in a code
+    // block under the message.
     await tester.tap(find.bySemanticsLabel('Code off'));
     await settle(tester);
-    await tester.enterText(find.byType(TextField), 'curl https://x.dev\n  -d a=1');
+    await tester.enterText(find.byType(TextField).at(0), 'Try this:');
+    await tester.enterText(
+      find.byType(TextField).at(1),
+      'curl https://x.dev\n  -d a=1',
+    );
     await settle(tester);
     await tester.tap(find.text('Share'));
     await settle(tester);
-    expect(server.posts.last['body'], '```\ncurl https://x.dev\n  -d a=1\n```');
+    expect(
+      server.posts.last['body'],
+      'Try this:\n\n```\ncurl https://x.dev\n  -d a=1\n```',
+    );
+    expect(find.text('Try this:'), findsOneWidget);
     expect(find.text('CURL'), findsOneWidget);
 
     // Reopens on Home next time (the tab is remembered).
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('thinklet.tab'), 'home');
+  });
+
+  testWidgets('Home wall: older posts load as you scroll', (tester) async {
+    await start(tester, signedIn: true);
+    for (var i = 0; i < 60; i++) {
+      server.posts.add({
+        'id': 'p$i',
+        'author': 'sara',
+        'body': 'Post number $i',
+        'created_at': DateTime.utc(
+          2026,
+          12,
+          1,
+        ).add(Duration(minutes: i)).toIso8601String(),
+        'mine': false,
+        'can_delete': false,
+      });
+    }
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    expect(find.text('Load older posts'), findsNothing); // no button
+    await tester.scrollUntilVisible(
+      find.text('Post number 0'),
+      600,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester);
+    expect(find.text('Post number 0'), findsOneWidget); // from page two
+    await tester.scrollUntilVisible(
+      find.text("That's everything from the last 30 days."),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+  });
+
+  testWidgets('Home wall: save a post to notes (once)', (tester) async {
+    await start(tester, signedIn: true);
+    server.posts.add({
+      'id': 'p7',
+      'author': 'sara',
+      'body': 'Use git switch -c',
+      'created_at': '2026-12-01T09:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
+    await settle(tester);
+    expect(server.notes.length, 1);
+    expect(server.notes.first['title'], 'Home post by sara');
+    expect(server.notes.first['body'], 'Use git switch -c');
+    expect(server.notes.first['tags'], ['home']);
+    expect(find.text('Saved'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
+    await settle(tester);
+    expect(server.notes.length, 1); // not saved twice
   });
 
   testWidgets('an empty new note is thrown away on close', (tester) async {

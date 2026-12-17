@@ -1,5 +1,5 @@
 // The Home wall: short text posts every signed-in user can see.
-// GET    /api/posts?before=<iso>   newest first, 50 at a time
+// GET    /api/posts?before=<iso>   newest first, 50 at a time (last 30 days only)
 // POST   /api/posts {body}         share a post, up to 5000 chars (1 per 10 s)
 // DELETE /api/posts?id=…           your own post (the owner can delete any)
 // New and deleted posts are announced live to everyone ("posts").
@@ -34,6 +34,7 @@ export default route(
         if (before !== undefined && Number.isNaN(Date.parse(before))) {
           throw new HttpError(400, 'Bad date.');
         }
+        await repo.purgeOldPosts(); // the wall keeps 30 days of posts
         const owner = isOwner(await repo.getUser(uid));
         const posts = await repo.listPosts(50, before);
         return {

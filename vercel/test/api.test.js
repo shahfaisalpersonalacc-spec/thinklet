@@ -547,3 +547,14 @@ test('posts: code keeps its indentation; 5000 characters allowed', async () => {
   const long = await call(posts, { method: 'POST', token: sara.t, body: { body: 'y'.repeat(5000) } });
   assert.equal(long.status, 200);
 });
+
+test('posts: only the last 30 days stay on the wall', async () => {
+  const ali = await userToken('ali@example.com');
+  await call(posts, { method: 'POST', token: ali.t, body: { body: 'old news' } });
+  repo.posts[0].created_at = new Date(Date.now() - 31 * 24 * 3600 * 1000); // a month ago
+  const sara = await userToken('sara@example.com');
+  await call(posts, { method: 'POST', token: sara.t, body: { body: 'fresh' } });
+  const list = (await call(posts, { token: sara.t })).body.posts;
+  assert.deepEqual(list.map((p) => p.body), ['fresh']);
+  assert.equal(repo.posts.length, 1); // the old one is gone, not just hidden
+});
