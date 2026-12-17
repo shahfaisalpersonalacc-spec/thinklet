@@ -168,32 +168,6 @@ void main() {
     expect(find.text('keep me please'), findsOneWidget);
   });
 
-  testWidgets('iOS copy menu: a quick focus blip keeps the selection', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const ThinkletApp());
-    await tester.pump(const Duration(seconds: 1));
-    await tester.enterText(find.byType(TextField), 'copy part of this');
-    await tester.pump();
-    final field = find.byType(TextField);
-    final controller = tester.widget<TextField>(field).controller!;
-    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 4);
-    final before = tester.widget<TextField>(field).key;
-
-    // The copy menu takes focus for a moment (inactive -> resumed), but the
-    // page was never hidden: the box must not be rebuilt.
-    for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
-      tester.binding.handleAppLifecycleStateChanged(s);
-      await tester.pump();
-    }
-    expect(tester.widget<TextField>(field).key, before);
-    expect(
-      controller.selection,
-      const TextSelection(baseOffset: 0, extentOffset: 4),
-    );
-    await tester.pump(const Duration(milliseconds: 500)); // focus scroll
-  });
-
   testWidgets('Correct and Translate results survive switching modes', (
     tester,
   ) async {

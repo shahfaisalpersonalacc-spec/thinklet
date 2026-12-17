@@ -233,46 +233,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final api = widget.api;
     if (api != null) _live = LiveSync(api, onEvent: _onLiveEvent)..start();
     _lifecycle = AppLifecycleListener(
-      onHide: () => _wasHidden = true,
       onShow: _redrawText,
       onResume: _redrawText,
     );
-    _inputFocus.addListener(_onInputFocus);
   }
 
   /// Rebuild the text box from scratch (same controller, so the text and the
   /// cursor position are kept) after the tab/app becomes visible again.
   void _redrawText() {
-    // Only after the page was really hidden (tab switch, app in background).
-    // iOS also fires show/resume when its copy menu or selection handles
-    // take focus for a moment; rebuilding then dropped the selection and
-    // left the box stuck.
-    if (!_wasHidden || !mounted) return;
-    _wasHidden = false;
-    setState(() => _redrawEpoch++);
-  }
-
-  bool _wasHidden = false;
-  final _inputFocus = FocusNode();
-  final _inputCardKey = GlobalKey();
-
-  /// Phone: on tapping into the box, scroll once so the whole card (with its
-  /// footer) sits above the pinned buttons, after the keyboard has opened.
-  /// (Done once here instead of a big caret scrollPadding, which made iOS
-  /// scroll on every selection change and lag while selecting text.)
-  void _onInputFocus() {
-    if (!_inputFocus.hasFocus) return;
-    Future.delayed(const Duration(milliseconds: 350), () {
-      final ctx = _inputCardKey.currentContext;
-      if (ctx == null || !ctx.mounted || !_inputFocus.hasFocus) return;
-      Scrollable.ensureVisible(
-        ctx,
-        alignment: 1,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-    });
+    if (mounted) setState(() => _redrawEpoch++);
   }
 
   @override
@@ -286,7 +255,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (_listening || _speech.isListening) _speech.cancel();
     _swipe.dispose();
     _input.dispose();
-    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -1538,7 +1506,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final translate = _mode == Mode.translate;
     final textStyle = inter(size: 16, height: 1.55);
     return AnimatedContainer(
-      key: _inputCardKey,
       duration: const Duration(milliseconds: 300),
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
@@ -1592,9 +1559,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                           child: TextField(
                             key: ValueKey('input$_redrawEpoch'),
                             controller: _input,
-                            focusNode: _inputFocus,
-                            // Small on purpose: see _onInputFocus.
-                            scrollPadding: const EdgeInsets.all(20),
+                            // When revealing the caret, also bring the box's
+                            // footer (count + mic) and a gap into view so it
+                            // doesn't butt against the pinned buttons:
+                            // box height + footer (68) + gap (28), so it
+                            // holds wherever the caret is in the box.
+                            scrollPadding: EdgeInsets.fromLTRB(
+                              20,
+                              20,
+                              20,
+                              web ? 20 : (height ?? 132) + 96,
+                            ),
                             expands: true,
                             maxLines: null,
                             minLines: null,
