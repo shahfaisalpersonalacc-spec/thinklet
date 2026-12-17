@@ -42,7 +42,6 @@ class _FolderNameDialogState extends State<_FolderNameDialog> {
         style: grotesk(size: 20),
       ),
       content: TextField(
-        magnifierConfiguration: webMagnifier,
         controller: _input,
         autofocus: true,
         maxLength: 40,
@@ -649,7 +648,6 @@ class NotesPageState extends State<NotesPage> {
         const SizedBox(width: 10),
         Expanded(
           child: TextField(
-            magnifierConfiguration: webMagnifier,
             controller: _search,
             onChanged: _onSearch,
             style: inter(size: 15),

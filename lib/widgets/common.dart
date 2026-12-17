@@ -1,18 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
-
-/// No text-selection magnifier on the web. Flutter draws iOS's loupe itself
-/// there, and on iPhone/iPad Safari that froze the page for seconds while
-/// dragging the selection handles (flutter/flutter#145751). Selection, the
-/// handles and the Copy menu still work; only the zoom bubble is gone.
-const TextMagnifierConfiguration? webMagnifier = kIsWeb
-    ? TextMagnifierConfiguration.disabled
-    : null;
 
 /// Button base: hover lift, press shrink, keyboard focus ring.
 class Pressable extends StatefulWidget {
@@ -460,7 +451,6 @@ class _TypewriterState extends State<Typewriter> {
     final total = widget.text.characters.length;
     final typing = _shown < total;
     return SelectionArea(
-      magnifierConfiguration: webMagnifier,
       child: Text.rich(
         TextSpan(
           children: [

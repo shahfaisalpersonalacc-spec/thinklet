@@ -276,7 +276,6 @@ class _NoteEditorState extends State<NoteEditor> {
                 Align(alignment: Alignment.centerLeft, child: _folderMenu()),
                 const SizedBox(height: 14),
                 TextField(
-                  magnifierConfiguration: webMagnifier,
                   controller: _title,
                   onChanged: (v) => _change({'title': v}),
                   maxLength: 200,
@@ -603,7 +602,6 @@ class _NoteEditorState extends State<NoteEditor> {
           width: 116,
           height: 32,
           child: TextField(
-            magnifierConfiguration: webMagnifier,
             controller: _tagInput,
             onSubmitted: _addTag,
             style: inter(size: 13, weight: FontWeight.w500),
@@ -679,7 +677,6 @@ class _NoteEditorState extends State<NoteEditor> {
   ];
 
   Widget _plainBody({required bool web}) => TextField(
-    magnifierConfiguration: webMagnifier,
     controller: _body,
     onChanged: (v) => _change({'body': v}),
     maxLines: null,
@@ -713,7 +710,6 @@ class _NoteEditorState extends State<NoteEditor> {
               const SizedBox(width: 4),
               Expanded(
                 child: TextField(
-                  magnifierConfiguration: webMagnifier,
                   controller: _itemText[i],
                   focusNode: _itemFocus[i],
                   onChanged: (v) {
