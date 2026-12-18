@@ -6,7 +6,8 @@
 import { legacyAccount, requireAuth } from '../lib/auth.js';
 import { getRepo } from '../lib/db.js';
 import { HttpError, body, id, route, str } from '../lib/http.js';
-import { announcing } from '../lib/realtime.js';
+import { mentionsIn, preview } from '../lib/mentions.js';
+import { announce, announcing, channelFor, socketIdOf } from '../lib/realtime.js';
 
 const MAX_LENGTH = 5000; // room for code and curl commands
 const WAIT_SECONDS = 10;
@@ -21,6 +22,18 @@ function isOwner(user) {
   if (!legacy || !user) return false;
   const email = user.email.toLowerCase();
   return email === legacy.username.toLowerCase() || email === legacy.email;
+}
+
+/** Each user @mentioned in the post (not the author) gets a notification. */
+async function notifyMentioned(repo, req, uid, post, text) {
+  const names = mentionsIn(text).slice(0, 20);
+  if (!names.length) return;
+  const body = preview(text);
+  for (const u of await repo.findUsersByUsernames(names)) {
+    if (u.id === uid) continue;
+    await repo.addNotification(u.id, { actor: post.author, post_id: post.id, body });
+    await announce('notifications', socketIdOf(req), channelFor(u.id));
+  }
 }
 
 export default route(
@@ -61,6 +74,7 @@ export default route(
         const user = await repo.getUser(uid);
         if (!user) throw new HttpError(401, 'Please sign in again.');
         const { user_id: _, ...post } = await repo.createPost(uid, authorOf(user), text);
+        await notifyMentioned(repo, req, uid, post, text);
         return { post: { ...post, mine: true, can_delete: true } };
       },
 

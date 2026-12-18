@@ -47,6 +47,30 @@ class Profile {
   String get name => username ?? email.split('@').first;
 }
 
+/// "sara mentioned you" (deleted by the server after 24 hours).
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.actor,
+    required this.body,
+    required this.read,
+    required this.at,
+    this.postId,
+  });
+  factory AppNotification.fromJson(Map<String, dynamic> j) => AppNotification(
+    id: j['id'] as String,
+    actor: j['actor'] as String,
+    body: j['body'] as String,
+    read: j['read'] as bool? ?? false,
+    at: DateTime.parse(j['created_at'] as String).toLocal(),
+    postId: j['post_id'] as String?,
+  );
+  final String id, actor, body;
+  final String? postId;
+  final bool read;
+  final DateTime at;
+}
+
 /// A message on the Home wall.
 class Post {
   Post({
@@ -234,6 +258,28 @@ class ApiClient {
   // -------------------------------------------------------- Home wall
 
   /// Newest posts first; [before]: older ones (for "load more").
+  /// Usernames starting with [prefix], for the @mention list.
+  Future<List<String>> searchUsers(String prefix) async {
+    final j = await _send('GET', 'users', query: {'q': prefix});
+    return [
+      for (final u in j['users'] as List) (u as Map)['username'] as String,
+    ];
+  }
+
+  Future<({List<AppNotification> list, int unread})> notifications() async {
+    final j = await _send('GET', 'notifications');
+    return (
+      list: [
+        for (final n in j['notifications'] as List)
+          AppNotification.fromJson(n as Map<String, dynamic>),
+      ],
+      unread: (j['unread'] as num).toInt(),
+    );
+  }
+
+  Future<void> markNotificationsRead() =>
+      _send('POST', 'notifications', query: {'action': 'read'});
+
   Future<Profile> me() async => Profile.fromJson(await _send('GET', 'me'));
 
   Future<Profile> setUsername(String username) async => Profile.fromJson(

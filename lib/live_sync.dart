@@ -126,6 +126,7 @@ class LiveSync {
           onEvent('notes');
           onEvent('history');
           onEvent('posts');
+          onEvent('notifications');
         }
         _joinedBefore = true;
       case 'pusher:ping':

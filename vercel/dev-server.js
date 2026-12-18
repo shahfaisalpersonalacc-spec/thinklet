@@ -20,6 +20,8 @@ const routes = {
   auth: (await import('./api/auth.js')).default,
   posts: (await import('./api/posts.js')).default,
   me: (await import('./api/me.js')).default,
+  users: (await import('./api/users.js')).default,
+  notifications: (await import('./api/notifications.js')).default,
   claude: (await import('./api/claude.js')).default,
   history: (await import('./api/history.js')).default,
   notes: (await import('./api/notes.js')).default,

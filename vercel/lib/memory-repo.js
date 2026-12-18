@@ -2,7 +2,7 @@
 // Used by the backend tests and the local dev server (no database needed).
 
 import { randomUUID } from 'node:crypto';
-import { HISTORY_DAYS, NOTE_FIELDS, POST_DAYS, TRASH_DAYS } from './db.js';
+import { HISTORY_DAYS, NOTE_FIELDS, NOTIFY_HOURS, POST_DAYS, TRASH_DAYS } from './db.js';
 
 export function memoryRepo({ now = () => new Date() } = {}) {
   const users = [];
@@ -11,6 +11,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
   const notes = [];
   const folders = [];
   const posts = [];
+  const notifications = [];
   const copy = (n) => n && { ...n, tags: [...n.tags] };
   const lower = (s) => String(s).toLowerCase();
   const mine = (uid) => (x) => x.user_id === uid;
@@ -22,6 +23,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
     notes,
     folders,
     posts,
+    notifications,
 
     // ------------------------------------------------------------- users
     findUserByEmail: async (email) => {
@@ -229,8 +231,55 @@ export function memoryRepo({ now = () => new Date() } = {}) {
 
     deletePost: async (uid, id, { anyone = false } = {}) => {
       const i = posts.findIndex((p) => p.id === id && (anyone || p.user_id === uid));
-      if (i >= 0) posts.splice(i, 1);
+      if (i >= 0) {
+        posts.splice(i, 1);
+        for (let j = notifications.length - 1; j >= 0; j--) {
+          if (notifications[j].post_id === id) notifications.splice(j, 1); // cascade
+        }
+      }
       return i >= 0;
+    },
+
+    // ----------------------------------------------------- mentions
+    searchUsers: async (prefix, exceptId, limit) =>
+      users
+        .filter(
+          (u) =>
+            u.username != null &&
+            u.verified &&
+            u.id !== exceptId &&
+            lower(u.username).startsWith(lower(prefix)),
+        )
+        .sort((a, b) => lower(a.username).localeCompare(lower(b.username)))
+        .slice(0, limit)
+        .map((u) => ({ username: u.username })),
+
+    findUsersByUsernames: async (names) =>
+      users
+        .filter((u) => u.username != null && names.includes(lower(u.username)))
+        .map((u) => ({ id: u.id, username: u.username })),
+
+    addNotification: async (uid, { actor, post_id, body }) => {
+      // Real time, like posts (purge compares with Date.now()).
+      notifications.push({ id: randomUUID(), user_id: uid, actor, post_id, body, read: false, created_at: new Date() });
+    },
+
+    listNotifications: async (uid) =>
+      notifications
+        .filter(mine(uid))
+        .sort((a, b) => b.created_at - a.created_at)
+        .slice(0, 50)
+        .map((n) => ({ ...n })),
+
+    markNotificationsRead: async (uid) => {
+      for (const n of notifications) if (n.user_id === uid) n.read = true;
+    },
+
+    purgeOldNotifications: async () => {
+      const cutoff = Date.now() - NOTIFY_HOURS * 3600 * 1000;
+      for (let i = notifications.length - 1; i >= 0; i--) {
+        if (notifications[i].created_at < cutoff) notifications.splice(i, 1);
+      }
     },
 
     // ----------------------------------------------------------- folders

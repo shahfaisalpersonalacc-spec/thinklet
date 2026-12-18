@@ -645,3 +645,67 @@ test('me: read the profile and change the username (posts follow)', async () => 
   assert.equal((await call(me, { method: 'PATCH', token: ali.t, body: { username: 'ali_DEV' } })).status, 200);
   assert.equal((await call(me, {})).status, 401);
 });
+
+const users = (await import('../api/users.js')).default;
+const notifications = (await import('../api/notifications.js')).default;
+const { mentionsIn } = await import('../lib/mentions.js');
+
+async function named(username, email) {
+  const u = await repo.createUser({ email, username, password_hash: 'x', verified: true });
+  return { id: u.id, t: token(u.id) };
+}
+
+test('mentions: words starting with @, not emails or code', () => {
+  assert.deepEqual(mentionsIn('hi @Sara and @ali_dev. see @sara'), ['sara', 'ali_dev']);
+  assert.deepEqual(mentionsIn('mail me@x.com or @ab'), []); // email; too short
+  assert.deepEqual(mentionsIn('look:\n```java\n@Override\n```\n@zed'), ['zed']);
+});
+
+test('users: @ list finds usernames by prefix (not you)', async () => {
+  const me = await named('sam_me', 'me1@example.com');
+  await named('sara', 'sara@example.com');
+  await named('Sarah.K', 'sarah@example.com');
+  await named('ali', 'ali@example.com');
+  const r = await call(users, { token: me.t, query: { q: '@SAR' } });
+  assert.deepEqual(r.body.users.map((u) => u.username), ['sara', 'Sarah.K']);
+  const self = await call(users, { token: me.t, query: { q: 'sam' } });
+  assert.deepEqual(self.body.users, []);
+  assert.equal((await call(users, { token: me.t, query: { q: 'a b' } })).status, 400);
+  assert.equal((await call(users, { query: { q: 'a' } })).status, 401);
+});
+
+test('notifications: mentioned users get one; read; gone after 24 h', async () => {
+  const sara = await named('sara', 'sara@example.com');
+  const ali = await named('ali', 'ali@example.com');
+  const p = await call(posts, {
+    method: 'POST',
+    token: sara.t,
+    body: { body: 'Thanks @ali and @sara and @nobody! ```\n@ali\n```' },
+  });
+  assert.equal(p.status, 200);
+  let r = await call(notifications, { token: ali.t });
+  assert.equal(r.body.unread, 1);
+  assert.equal(r.body.notifications[0].actor, 'sara');
+  assert.equal(r.body.notifications[0].post_id, p.body.post.id);
+  assert.match(r.body.notifications[0].body, /^Thanks @ali/);
+  assert.equal(r.body.notifications[0].user_id, undefined);
+  // Mentioning yourself doesn't notify.
+  assert.equal((await call(notifications, { token: sara.t })).body.notifications.length, 0);
+
+  await call(notifications, { method: 'POST', token: ali.t, query: { action: 'read' } });
+  r = await call(notifications, { token: ali.t });
+  assert.equal(r.body.unread, 0);
+  assert.equal(r.body.notifications.length, 1);
+
+  repo.notifications[0].created_at = new Date(Date.now() - 25 * 3600 * 1000);
+  r = await call(notifications, { token: ali.t });
+  assert.equal(r.body.notifications.length, 0); // older than a day
+});
+
+test('notifications: deleting the post removes them', async () => {
+  const sara = await named('sara', 'sara@example.com');
+  const ali = await named('ali', 'ali@example.com');
+  const p = await call(posts, { method: 'POST', token: sara.t, body: { body: 'hey @ali' } });
+  await call(posts, { method: 'DELETE', token: sara.t, query: { id: p.body.post.id } });
+  assert.equal((await call(notifications, { token: ali.t })).body.notifications.length, 0);
+});

@@ -69,6 +69,29 @@ List<PostPart> postParts(String body) {
   return parts;
 }
 
+/// @username at the start of a word (not emails), like the server's rule.
+final _mention = RegExp(r'(?<=^|[^\w@.])@[A-Za-z0-9_.]{3,20}');
+
+/// [text] with @mentions in bold berry.
+TextSpan withMentions(String text) {
+  final spans = <TextSpan>[];
+  var last = 0;
+  for (final m in _mention.allMatches(text)) {
+    if (m.start > last) {
+      spans.add(TextSpan(text: text.substring(last, m.start)));
+    }
+    spans.add(
+      TextSpan(
+        text: m[0],
+        style: TextStyle(color: TC.berryD, fontWeight: FontWeight.w800),
+      ),
+    );
+    last = m.end;
+  }
+  if (last < text.length) spans.add(TextSpan(text: text.substring(last)));
+  return TextSpan(children: spans);
+}
+
 /// Monospace style for code.
 TextStyle mono({double size = 13, Color? color}) => TextStyle(
   fontFamily: 'RobotoMono',
@@ -107,7 +130,10 @@ class _PostBodyState extends State<PostBody> {
           if (i > 0) const SizedBox(height: 8),
           p.code
               ? CodeBlock(p.text, lang: p.lang)
-              : SelectableText(p.text, style: inter(size: 15, height: 1.55)),
+              : SelectableText.rich(
+                  withMentions(p.text),
+                  style: inter(size: 15, height: 1.55),
+                ),
         ],
         if (long)
           Align(

@@ -65,6 +65,7 @@ class HomeFeedState extends State<HomeFeed> {
   void initState() {
     super.initState();
     _text.addListener(() => setState(() {}));
+    _text.addListener(_checkMention);
     _code.addListener(() => setState(() {}));
     _scroll.addListener(_maybeLoadMore);
     _load();
@@ -79,6 +80,7 @@ class HomeFeedState extends State<HomeFeed> {
     _codeFocus.dispose();
     _copyTimer?.cancel();
     _liveDebounce?.cancel();
+    _mentionTimer?.cancel();
     super.dispose();
   }
 
@@ -119,11 +121,126 @@ class HomeFeedState extends State<HomeFeed> {
     });
   }
 
+  // ---------------------------------------------------------- @mentions
+
+  /// Usernames matching the "@sa" being typed (empty: no list shown).
+  List<String> _suggest = const [];
+  String? _mentionQuery; // the text after @ that [_suggest] is for
+  Timer? _mentionTimer;
+
+  /// "@" + up to 20 username characters, right before the cursor, at the
+  /// start of a word (so emails don't count).
+  static final _typingMention = RegExp(r'(?:^|[^\w@.])@([A-Za-z0-9_.]{0,20})$');
+
+  void _checkMention() {
+    final sel = _text.selection;
+    final at = sel.baseOffset;
+    final m = sel.isCollapsed && at >= 0
+        ? _typingMention.firstMatch(_text.text.substring(0, at))
+        : null;
+    final query = m?.group(1);
+    if (query == _mentionQuery) return;
+    _mentionQuery = query;
+    _mentionTimer?.cancel();
+    if (query == null) {
+      if (_suggest.isNotEmpty) setState(() => _suggest = const []);
+      return;
+    }
+    _mentionTimer = Timer(const Duration(milliseconds: 150), () async {
+      List<String> names;
+      try {
+        names = await widget.api.searchUsers(query);
+      } on ApiException {
+        names = const [];
+      }
+      if (mounted && _mentionQuery == query) setState(() => _suggest = names);
+    });
+  }
+
+  /// Replaces the "@sa" being typed with "@sara ".
+  void _pickMention(String name) {
+    final at = _text.selection.baseOffset;
+    final query = _mentionQuery ?? '';
+    final start = at - query.length - 1;
+    if (start < 0) return;
+    final text = _text.text.replaceRange(start, at, '@$name ');
+    _mentionQuery = null;
+    _mentionTimer?.cancel();
+    _text.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: start + name.length + 2),
+    );
+    setState(() => _suggest = const []);
+    _textFocus.requestFocus();
+  }
+
+  Widget _mentionList() => Container(
+    margin: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: TC.track,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final name in _suggest)
+          Pressable(
+            onTap: () => _pickMention(name),
+            label: 'Mention $name',
+            radius: 10,
+            lift: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              child: ExcludeSemantics(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: TC.berryT,
+                      ),
+                      child: Text(
+                        name[0].toUpperCase(),
+                        style: inter(
+                          size: 12,
+                          weight: FontWeight.w800,
+                          color: TC.berryD,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '@$name',
+                        overflow: TextOverflow.ellipsis,
+                        style: inter(size: 14, weight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
   KeyEventResult _enterKey(KeyEvent e, {required bool code}) {
     final enter =
         e.logicalKey == LogicalKeyboardKey.enter ||
         e.logicalKey == LogicalKeyboardKey.numpadEnter;
     if (!enter || e is KeyUpEvent) return KeyEventResult.ignored;
+    // The @ list is open: Enter picks the first name.
+    if (!code &&
+        _suggest.isNotEmpty &&
+        !HardwareKeyboard.instance.isShiftPressed) {
+      if (e is KeyDownEvent) _pickMention(_suggest.first);
+      return KeyEventResult.handled;
+    }
     final keys = HardwareKeyboard.instance;
     final send = code
         ? keys.isControlPressed || keys.isMetaPressed
@@ -417,6 +534,7 @@ class HomeFeedState extends State<HomeFeed> {
               ),
             ),
           ),
+          if (_suggest.isNotEmpty) _mentionList(),
           if (_codeMode) ...[
             const SizedBox(height: 10),
             Container(

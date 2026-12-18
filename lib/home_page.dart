@@ -15,6 +15,7 @@ import 'diff.dart';
 import 'live_sync.dart';
 import 'notify.dart';
 import 'home_feed.dart';
+import 'notes/note.dart' show ago;
 import 'notes/notes_page.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
@@ -151,6 +152,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void handleLiveEvent(String event) {
     if (!mounted) return;
     if (event == 'history') _loadHistory();
+    if (event == 'notifications') _loadAlerts();
     if (event == 'notes') _notesKey.currentState?.liveRefresh();
     if (event == 'posts') {
       _homeKey.currentState?.liveRefresh();
@@ -244,6 +246,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _input.addListener(_onTextChanged);
     _loadHistory();
     _loadProfile();
+    _loadAlerts();
     _watchPosts();
     if (widget.justSignedIn) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -1388,9 +1391,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       );
       return;
     }
+    final me = _profile?.username;
+    final tagged = me == null
+        ? null
+        : RegExp(
+            '(?<=^|[^\\w@.])@${RegExp.escape(me)}(?![A-Za-z0-9_])',
+            caseSensitive: false,
+          );
     for (final p in fresh.reversed) {
       notifier.show(
-        '${p.author} posted on Thinklet',
+        tagged != null && tagged.hasMatch(p.body)
+            ? '${p.author} mentioned you'
+            : '${p.author} posted on Thinklet',
         _preview(p.body),
         onClick: open,
       );
@@ -1648,6 +1660,171 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _homeKey.currentState?.liveRefresh(); // posts show the new name
   }
 
+  // ------------------------------------------------------ notifications bell
+
+  /// "sara mentioned you" notifications (the server deletes them after 24 h).
+  List<AppNotification> _alerts = const [];
+  int _unread = 0;
+
+  Future<void> _loadAlerts() async {
+    final api = widget.api;
+    if (api == null) return;
+    try {
+      final r = await api.notifications();
+      if (!mounted) return;
+      setState(() {
+        _alerts = r.list;
+        _unread = r.unread;
+      });
+    } on ApiException {
+      // Shown again on the next live event or app start.
+    }
+  }
+
+  Widget _bellButton() => Tooltip(
+    message: 'Notifications',
+    child: RoundIconButton(
+      icon: _unread > 0
+          ? Icons.notifications_active_rounded
+          : Icons.notifications_none_rounded,
+      label: _unread > 0 ? 'Notifications, $_unread new' : 'Notifications',
+      onTap: _openAlerts,
+      badge: _unread,
+    ),
+  );
+
+  /// Bell panel (top right): newest first; opening it marks all as read.
+  Future<void> _openAlerts() async {
+    final api = widget.api;
+    if (api != null && _unread > 0) {
+      setState(() => _unread = 0);
+      api.markNotificationsRead().catchError((_) {});
+    }
+    final open = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black26,
+      builder: (c) => SafeArea(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 64, 16, 16),
+            child: Material(
+              color: TC.card,
+              elevation: 8,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                width: 320,
+                constraints: const BoxConstraints(maxHeight: 440),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: TC.line, width: 1.5),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                      child: Text(
+                        'Notifications',
+                        style: inter(size: 16, weight: FontWeight.w800),
+                      ),
+                    ),
+                    Divider(height: 1, color: TC.line),
+                    if (_alerts.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          'Nothing yet. When someone mentions you with @ in '
+                          'a post, it shows here for 24 hours.',
+                          style: inter(size: 13, height: 1.5, color: TC.muted),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.all(6),
+                          children: [
+                            for (final n in _alerts)
+                              _alertRow(n, () => Navigator.pop(c, true)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (open == true && mounted) _setTab(AppTab.home);
+  }
+
+  Widget _alertRow(AppNotification n, VoidCallback onTap) => Pressable(
+    onTap: onTap,
+    label: '${n.actor} mentioned you: ${n.body}',
+    radius: 14,
+    lift: false,
+    child: Padding(
+      padding: const EdgeInsets.all(10),
+      child: ExcludeSemantics(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: TC.berryT,
+              ),
+              child: Text(
+                n.actor.isEmpty ? '?' : n.actor[0].toUpperCase(),
+                style: inter(
+                  size: 14,
+                  weight: FontWeight.w800,
+                  color: TC.berryD,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: n.actor,
+                          style: inter(size: 14, weight: FontWeight.w800),
+                        ),
+                        TextSpan(
+                          text: ' mentioned you · ${ago(n.at)}',
+                          style: inter(size: 13, color: TC.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    n.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: inter(size: 13, height: 1.4),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _historyButton() => Tooltip(
     message: 'History',
     child: RoundIconButton(
@@ -1672,7 +1849,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       const Spacer(),
       if (!_signedIn) ...[const ThemeToggle(), const SizedBox(width: 8)],
       _historyButton(),
-      if (_signedIn) ...[const SizedBox(width: 8), _profileButton()],
+      if (_signedIn) ...[
+        const SizedBox(width: 8),
+        _bellButton(),
+        const SizedBox(width: 8),
+        _profileButton(),
+      ],
     ],
   );
 
@@ -1712,7 +1894,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           ),
         ),
       ),
-      if (_signedIn) ...[const SizedBox(width: 8), _profileButton()],
+      if (_signedIn) ...[
+        const SizedBox(width: 8),
+        _bellButton(),
+        const SizedBox(width: 8),
+        _profileButton(),
+      ],
     ],
   );
 

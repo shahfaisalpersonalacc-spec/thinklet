@@ -25,6 +25,8 @@ export const TRASH_DAYS = 30;
 export const HISTORY_DAYS = 30;
 /** Home wall posts older than this are deleted. */
 export const POST_DAYS = 30;
+/** Notifications older than this are deleted. */
+export const NOTIFY_HOURS = 24;
 
 let repo;
 
@@ -110,6 +112,16 @@ const SCHEMA = [
      body text not null,
      created_at timestamptz not null default now())`,
   `create index if not exists posts_created on posts (created_at desc)`,
+  // "sara mentioned you": deleted after a day (NOTIFY_HOURS).
+  `create table if not exists notifications (
+     id uuid primary key default gen_random_uuid(),
+     user_id uuid not null references users(id) on delete cascade,
+     actor text not null,
+     post_id uuid references posts(id) on delete cascade,
+     body text not null,
+     read boolean not null default false,
+     created_at timestamptz not null default now())`,
+  `create index if not exists notifications_user on notifications (user_id, created_at desc)`,
 ];
 
 /** Escape LIKE wildcards so a search for "50%" means the text "50%". */
@@ -291,6 +303,43 @@ function sqlRepo(sql) {
 
     purgeOldPosts: () =>
       q(`delete from posts where created_at < now() - interval '${POST_DAYS} days'`),
+
+    // ----------------------------------------------------- mentions
+    /** Up to [limit] confirmed users whose username starts with [prefix]. */
+    searchUsers: (prefix, exceptId, limit) =>
+      q(
+        `select username from users
+         where username is not null and verified and id <> $1
+           and left(lower(username), length($2)) = lower($2)
+         order by lower(username) limit $3`,
+        [exceptId, prefix, limit],
+      ),
+
+    /** Users with these (lower-cased) usernames. */
+    findUsersByUsernames: (names) =>
+      q('select id, username from users where lower(username) = any($1)', [names]),
+
+    addNotification: (uid, { actor, post_id, body }) =>
+      q('insert into notifications (user_id, actor, post_id, body) values ($1, $2, $3, $4)', [
+        uid,
+        actor,
+        post_id,
+        body,
+      ]),
+
+    listNotifications: (uid) =>
+      q(
+        'select * from notifications where user_id = $1 order by created_at desc limit 50',
+        [uid],
+      ),
+
+    markNotificationsRead: (uid) =>
+      q('update notifications set read = true where user_id = $1 and not read', [uid]),
+
+    purgeOldNotifications: () =>
+      q(
+        `delete from notifications where created_at < now() - interval '${NOTIFY_HOURS} hours'`,
+      ),
 
     /** The user's newest post (for the posting rate limit). */
     lastPost: (uid) =>

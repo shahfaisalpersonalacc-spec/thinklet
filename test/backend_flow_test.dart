@@ -23,6 +23,8 @@ class FakeBackend {
   final accounts = <String, ({String password, bool verified})>{};
   final usernames = <String, String>{}; // username -> email
   String? myName = 'me_user'; // GET/PATCH /api/me
+  final people = ['sara', 'sarah.k', 'ali']; // GET /api/users
+  final alerts = <Map<String, dynamic>>[]; // GET /api/notifications
   final authCalls = <String>[];
   static const code = '123456';
   final history = <Map<String, dynamic>>[];
@@ -144,6 +146,24 @@ class FakeBackend {
             })
             .where((n) => q['folder'] == null || n['folder_id'] == q['folder']);
         return _json({'notes': list.toList()});
+      case ('GET', 'users'):
+        final prefix = (q['q'] ?? '').toLowerCase();
+        return _json({
+          'users': [
+            for (final p in people)
+              if (p.startsWith(prefix)) {'username': p},
+          ],
+        });
+      case ('GET', 'notifications'):
+        return _json({
+          'notifications': alerts,
+          'unread': alerts.where((n) => n['read'] != true).length,
+        });
+      case ('POST', 'notifications'):
+        for (final n in alerts) {
+          n['read'] = true;
+        }
+        return _json({'ok': true});
       case ('GET', 'me'):
         return _json({'username': myName, 'email': 'me@example.com'});
       case ('PATCH', 'me'):
@@ -775,6 +795,60 @@ void main() {
     expect(server.posts.length, 2);
   });
 
+  testWidgets('typing @ lists usernames; picking one fills it in', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    final box = find.byType(TextField).first;
+    await tester.tap(box);
+    await tester.enterText(box, 'thanks @sa');
+    await tester.pump(const Duration(milliseconds: 200)); // search delay
+    await settle(tester);
+    expect(find.text('@sara'), findsOneWidget);
+    expect(find.text('@sarah.k'), findsOneWidget);
+    expect(find.text('@ali'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('Mention sarah.k'));
+    await settle(tester);
+    expect(tester.widget<TextField>(box).controller!.text, 'thanks @sarah.k ');
+    expect(find.text('@sara'), findsNothing); // list closed
+
+    // Emails don't open the list.
+    await tester.enterText(box, 'mail me@sa');
+    await tester.pump(const Duration(milliseconds: 200));
+    await settle(tester);
+    expect(find.text('@sara'), findsNothing);
+  });
+
+  testWidgets('bell: unread count, list of mentions, read when opened', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    server.alerts.add({
+      'id': 'n1',
+      'actor': 'sara',
+      'body': 'Thanks @me_user for the tip',
+      'read': false,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'post_id': 'p1',
+    });
+    final home = tester.state(find.byType(HomePage)) as dynamic;
+    home.handleLiveEvent('notifications');
+    await settle(tester);
+    expect(find.bySemanticsLabel('Notifications, 1 new'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Notifications, 1 new'));
+    await settle(tester);
+    expect(find.text('Thanks @me_user for the tip'), findsOneWidget);
+    expect(server.alerts.single['read'], isTrue);
+    await tester.tap(
+      find.bySemanticsLabel('sara mentioned you: Thanks @me_user for the tip'),
+    );
+    await settle(tester);
+    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget); // opened Home
+    expect(find.bySemanticsLabel('Notifications'), findsOneWidget); // no badge
+  });
+
   testWidgets('Home wall: older posts load as you scroll', (tester) async {
     await start(tester, signedIn: true);
     for (var i = 0; i < 60; i++) {
@@ -1018,6 +1092,18 @@ void main() {
     home.handleLiveEvent('posts');
     await settle(tester);
     expect(notifier.shown.last, 'ali posted on Thinklet | again');
+    // A post that tags you says so.
+    server.posts.add({
+      'id': 'p6',
+      'author': 'ali',
+      'body': 'ping @ME_USER',
+      'created_at': '2099-01-01T13:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    home.handleLiveEvent('posts');
+    await settle(tester);
+    expect(notifier.shown.last, 'ali mentioned you | ping @ME_USER');
   });
 
   testWidgets('profile menu: change username, theme, sign out', (tester) async {
