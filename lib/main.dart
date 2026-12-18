@@ -1,6 +1,4 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'home_page.dart';
@@ -13,13 +11,6 @@ const _apiBase = String.fromEnvironment('API_BASE');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Phone browsers: Flutter draws its own selection handles, but by default
-  // leaves the Copy/Paste menu to the browser. The two fight over the same
-  // selection and a long-press hangs, so let Flutter show its own toolbar.
-  final phone =
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.android;
-  if (kIsWeb && phone) await BrowserContextMenu.disableContextMenu();
   await AppTheme.load(); // open in the light/dark theme picked last time
   runApp(const ThinkletApp());
 }

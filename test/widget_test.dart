@@ -83,7 +83,7 @@ void main() {
 
     // The box's footer ("Clear") doesn't touch the pinned button bar.
     final clear = tester.getRect(find.text('Clear'));
-    expect(button.top - clear.bottom, greaterThanOrEqualTo(24));
+    expect(button.top - clear.bottom, greaterThanOrEqualTo(20));
   });
 
   testWidgets('dark by default; the sun switches to light and is remembered', (

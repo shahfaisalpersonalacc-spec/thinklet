@@ -236,6 +236,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   // drawing, so its text vanishes until something forces a redraw.
   int _redrawEpoch = 0;
   late final AppLifecycleListener _lifecycle;
+  bool _wasHidden = false;
 
   @override
   void initState() {
@@ -256,9 +257,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     // Live sync: other devices' changes show up here without Reload.
     final api = widget.api;
     if (api != null) _live = LiveSync(api, onEvent: handleLiveEvent)..start();
+    // Only after the page was really hidden (another tab/app): the phone's
+    // Copy menu also takes focus briefly, and a rebuild then would drop the
+    // selection.
     _lifecycle = AppLifecycleListener(
-      onShow: _redrawText,
-      onResume: _redrawText,
+      onHide: () => _wasHidden = true,
+      onShow: () {
+        if (!_wasHidden) return;
+        _wasHidden = false;
+        _redrawText();
+      },
     );
   }
 
@@ -2307,16 +2315,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                           child: TextField(
                             key: ValueKey('input$_redrawEpoch'),
                             controller: _input,
-                            // When revealing the caret, also bring the box's
-                            // footer (count + mic) and a gap into view so it
-                            // doesn't butt against the pinned buttons:
-                            // box height + footer (68) + gap (28), so it
-                            // holds wherever the caret is in the box.
+                            // Small, fixed margin: a big one re-scrolls the page
+                            // on every selection change while holding to copy.
                             scrollPadding: EdgeInsets.fromLTRB(
                               20,
                               20,
                               20,
-                              web ? 20 : (height ?? 132) + 96,
+                              web ? 20 : 28,
                             ),
                             expands: true,
                             maxLines: null,
@@ -3993,17 +3998,27 @@ class _SwipeRecognizer extends HorizontalDragGestureRecognizer {
 
   Offset _down = Offset.zero;
   double _dy = 0;
+  Duration _downAt = Duration.zero;
+  Duration _held = Duration.zero;
+
+  /// A finger held this long before moving is selecting text, not swiping.
+  static const _holdLimit = Duration(milliseconds: 250);
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
     _down = event.position;
     _dy = 0;
+    _downAt = event.timeStamp;
+    _held = Duration.zero;
     super.addAllowedPointer(event);
   }
 
   @override
   void handleEvent(PointerEvent event) {
-    if (event is PointerMoveEvent) _dy = (event.position - _down).dy;
+    if (event is PointerMoveEvent) {
+      _dy = (event.position - _down).dy;
+      _held = event.timeStamp - _downAt;
+    }
     super.handleEvent(event);
   }
 
@@ -4012,6 +4027,7 @@ class _SwipeRecognizer extends HorizontalDragGestureRecognizer {
     PointerDeviceKind pointerDeviceKind,
     double? deviceTouchSlop,
   ) {
+    if (_held >= _holdLimit) return false; // a hold: leave it to selection
     final dx = globalDistanceMoved.abs();
     return dx > 6 && dx > _dy.abs() * 1.3;
   }
