@@ -13,7 +13,6 @@ import 'api.dart';
 import 'claude_service.dart';
 import 'diff.dart';
 import 'live_sync.dart';
-import 'native_text_area.dart';
 import 'notify.dart';
 import 'home_feed.dart';
 import 'notes/note.dart' show ago;
@@ -2311,39 +2310,30 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               ),
                             ),
                           ),
-                        if (useNativeTextArea)
-                          NativeTextArea(
+                        Semantics(
+                          label: 'Your line',
+                          child: TextField(
                             key: ValueKey('input$_redrawEpoch'),
                             controller: _input,
-                            style: textStyle,
-                            label: 'Your line',
+                            // Small, fixed margin: a big one re-scrolls the page
+                            // on every selection change while holding to copy.
+                            scrollPadding: EdgeInsets.fromLTRB(
+                              20,
+                              20,
+                              20,
+                              web ? 20 : 28,
+                            ),
                             expands: true,
-                          )
-                        else
-                          Semantics(
-                            label: 'Your line',
-                            child: TextField(
-                              key: ValueKey('input$_redrawEpoch'),
-                              controller: _input,
-                              // Small, fixed margin: a big one re-scrolls the page
-                              // on every selection change while holding to copy.
-                              scrollPadding: EdgeInsets.fromLTRB(
-                                20,
-                                20,
-                                20,
-                                web ? 20 : 28,
-                              ),
-                              expands: true,
-                              maxLines: null,
-                              minLines: null,
-                              textAlignVertical: TextAlignVertical.top,
-                              cursorColor: TC.berry,
-                              style: textStyle,
-                              decoration: const InputDecoration.collapsed(
-                                hintText: null,
-                              ),
+                            maxLines: null,
+                            minLines: null,
+                            textAlignVertical: TextAlignVertical.top,
+                            cursorColor: TC.berry,
+                            style: textStyle,
+                            decoration: const InputDecoration.collapsed(
+                              hintText: null,
                             ),
                           ),
+                        ),
                       ],
                     ),
                   ),

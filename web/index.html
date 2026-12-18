@@ -53,26 +53,8 @@
     @keyframes iconrise { from { opacity: 0; transform: translateY(40px) scale(.92); } to { opacity: 1; transform: translateY(0) scale(1); } }
     @keyframes icondot { 0% { opacity: 0; transform: scale(0); } 70% { opacity: 1; transform: scale(1.2); } 100% { opacity: 1; transform: scale(1); } }
     @keyframes icondraw { from { stroke-dashoffset: 440; } to { stroke-dashoffset: 0; } }
-    /* Phone browsers type in a real <textarea> (lib/native_text_area.dart);
-       it needs the app's fonts as CSS fonts. */
-    @font-face { font-family: 'Geist'; font-weight: 400; font-display: swap; src: url('assets/assets/fonts/Geist-Regular.ttf') format('truetype'); }
-    @font-face { font-family: 'Geist'; font-weight: 500; font-display: swap; src: url('assets/assets/fonts/Geist-Medium.ttf') format('truetype'); }
-    @font-face { font-family: 'RobotoMono'; font-weight: 400; font-display: swap; src: url('assets/assets/fonts/RobotoMono-Regular.ttf') format('truetype'); }
-    textarea.tl-native::placeholder { color: var(--ph); opacity: 1; }
     @media (prefers-reduced-motion: reduce) { #splash * { animation-duration: .01ms !important; } }
   </style>
-  <script>
-    // Keys typed in a phone text box (textarea.tl-native) belong to it. Flutter
-    // listens for keys on the window too and would treat them as shortcuts
-    // (Space scrolls, the space is lost); this runs first because it's added
-    // before Flutter starts.
-    ['keydown', 'keyup', 'keypress'].forEach(function (k) {
-      window.addEventListener(k, function (e) {
-        var t = e.composedPath ? e.composedPath()[0] : e.target;
-        if (t && t.classList && t.classList.contains('tl-native')) e.stopImmediatePropagation();
-      }, true);
-    });
-  </script>
   <script>
     // The app saves the theme as localStorage['flutter.thinklet.theme'].
     try {

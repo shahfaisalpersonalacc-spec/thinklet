@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
-import 'native_text_area.dart';
 import 'notes/note.dart' show ago;
 import 'theme.dart';
 import 'post_body.dart';
@@ -173,7 +172,6 @@ class HomeFeedState extends State<HomeFeed> {
     );
     setState(() => _suggest = const []);
     _textFocus.requestFocus();
-    NativeTextArea.focus(_text);
   }
 
   Widget _mentionList() => Container(
@@ -475,39 +473,25 @@ class HomeFeedState extends State<HomeFeed> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (useNativeTextArea)
-            NativeTextArea(
+          Semantics(
+            label: 'Your post',
+            child: TextField(
               controller: _text,
-              style: inter(size: 16, height: 1.5),
-              label: 'Your post',
-              hint: _codeMode
-                  ? 'Add a message (optional)'
-                  : 'Share a thought, a tip, or paste code / curl…',
+              focusNode: _textFocus,
               minLines: _codeMode ? 1 : 2,
               maxLines: 8,
-            )
-          else
-            Semantics(
-              label: 'Your post',
-              child: TextField(
-                controller: _text,
-                focusNode: _textFocus,
-                minLines: _codeMode ? 1 : 2,
-                maxLines: 8,
-                keyboardType: TextInputType.multiline,
-                style: inter(size: 16, height: 1.5),
-                cursorColor: TC.berry,
-                decoration: InputDecoration.collapsed(
-                  hintText: _codeMode
-                      ? 'Add a message (optional)'
-                      : 'Share a thought, a tip, or paste code / curl…',
-                  hintStyle: inter(size: _codeMode ? 14 : 16, color: TC.muted),
-                ),
+              keyboardType: TextInputType.multiline,
+              style: inter(size: 16, height: 1.5),
+              cursorColor: TC.berry,
+              decoration: InputDecoration.collapsed(
+                hintText: _codeMode
+                    ? 'Add a message (optional)'
+                    : 'Share a thought, a tip, or paste code / curl…',
+                hintStyle: inter(size: _codeMode ? 14 : 16, color: TC.muted),
               ),
             ),
-          // Same tap group as the phone text box: picking a name keeps it open.
-          if (_suggest.isNotEmpty)
-            TapRegion(groupId: _text, child: _mentionList()),
+          ),
+          if (_suggest.isNotEmpty) _mentionList(),
           if (_codeMode) ...[
             const SizedBox(height: 10),
             Container(
@@ -517,31 +501,22 @@ class HomeFeedState extends State<HomeFeed> {
                 color: TC.track,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: useNativeTextArea
-                  ? NativeTextArea(
-                      controller: _code,
-                      style: mono(size: 13.5),
-                      label: 'Your code',
-                      hint: 'Paste code, a curl command, JSON…',
-                      minLines: 4,
-                      maxLines: 14,
-                    )
-                  : Semantics(
-                      label: 'Your code',
-                      child: TextField(
-                        controller: _code,
-                        focusNode: _codeFocus,
-                        minLines: 4,
-                        maxLines: 14,
-                        keyboardType: TextInputType.multiline,
-                        style: mono(size: 13.5),
-                        cursorColor: TC.berry,
-                        decoration: InputDecoration.collapsed(
-                          hintText: 'Paste code, a curl command, JSON…',
-                          hintStyle: mono(size: 13.5, color: TC.muted),
-                        ),
-                      ),
-                    ),
+              child: Semantics(
+                label: 'Your code',
+                child: TextField(
+                  controller: _code,
+                  focusNode: _codeFocus,
+                  minLines: 4,
+                  maxLines: 14,
+                  keyboardType: TextInputType.multiline,
+                  style: mono(size: 13.5),
+                  cursorColor: TC.berry,
+                  decoration: InputDecoration.collapsed(
+                    hintText: 'Paste code, a curl command, JSON…',
+                    hintStyle: mono(size: 13.5, color: TC.muted),
+                  ),
+                ),
+              ),
             ),
           ],
           if (_postError != null) ...[
