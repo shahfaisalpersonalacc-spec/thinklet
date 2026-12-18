@@ -166,11 +166,11 @@ class _LoginPageState extends State<LoginPage> {
 
   // ------------------------------------------------------------------ build
 
-  /// The design's pill field: card, 1.5 px line, berry when focused.
+  /// The design's field: card, 1 px line, accent when focused.
   InputDecoration _field({Widget? suffix, String? hint}) {
     OutlineInputBorder border(Color c) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(26),
-      borderSide: BorderSide(color: c, width: 1.5),
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: c),
     );
     return InputDecoration(
       filled: true,
@@ -179,7 +179,7 @@ class _LoginPageState extends State<LoginPage> {
       hintText: hint,
       hintStyle: inter(size: 16, color: TC.muted),
       counterText: '',
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       suffixIcon: suffix,
       border: border(TC.line),
       enabledBorder: border(TC.line),

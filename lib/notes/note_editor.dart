@@ -249,17 +249,16 @@ class _NoteEditorState extends State<NoteEditor> {
 
   @override
   Widget build(BuildContext context) {
-    // The whole editor takes the note's colour, like the design.
-    final bg = _note.colorValue ?? TC.card;
+    // The editor stays a plain card; the note's colour shows in the picker
+    // and as a dot in the list.
+    final bg = TC.card;
     final web = !widget.fullScreen;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(web ? 26 : 0),
-        border: web && _note.colorValue == null
-            ? Border.all(color: TC.line, width: 1.5)
-            : null,
+        border: web ? Border.all(color: TC.line) : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -316,7 +315,7 @@ class _NoteEditorState extends State<NoteEditor> {
     child: Pressable(
       onTap: onTap,
       label: label,
-      radius: 22,
+      radius: 12,
       lift: false,
       child: Container(
         width: 44,
@@ -419,7 +418,7 @@ class _NoteEditorState extends State<NoteEditor> {
       menuPadding: const EdgeInsets.symmetric(vertical: 6),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: TC.line, width: 1.5),
+        side: BorderSide(color: TC.line),
       ),
       onSelected: _onFolderPicked,
       itemBuilder: (_) => [
@@ -447,7 +446,7 @@ class _NoteEditorState extends State<NoteEditor> {
         padding: const EdgeInsets.only(left: 14, right: 10),
         decoration: BoxDecoration(
           color: TC.veil,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -715,7 +714,7 @@ class _NoteEditorState extends State<NoteEditor> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: TC.line, width: 1.5),
+            border: Border.all(color: TC.line),
           ),
           child: ExcludeSemantics(
             child: Row(
@@ -809,7 +808,7 @@ class _NoteEditorState extends State<NoteEditor> {
         child: Pressable(
           onTap: () => _addItem(_items.length - 1),
           label: 'Add item',
-          radius: 22,
+          radius: 12,
           lift: false,
           child: SizedBox(
             height: 44,

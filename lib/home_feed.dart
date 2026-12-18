@@ -396,6 +396,13 @@ class HomeFeedState extends State<HomeFeed> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.only(bottom: 24),
           children: [
+            Semantics(
+              header: true,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text('Home', style: grotesk(size: 26, spacing: -0.8)),
+              ),
+            ),
             Rise(child: _composer()),
             const SizedBox(height: 18),
             if (_loading)
@@ -462,60 +469,10 @@ class HomeFeedState extends State<HomeFeed> {
     final length = _outgoing.length;
     final canShare = _outgoing.isNotEmpty && !_posting;
     return PanelCard(
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      padding: const EdgeInsets.fromLTRB(16, 14, 14, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text('SHARE WITH EVERYONE', style: capsLabel())),
-              // </> Code: post as a code block (snippets, curl, JSON…).
-              Semantics(
-                selected: _codeMode,
-                child: Pressable(
-                  onTap: () => setState(() => _codeMode = !_codeMode),
-                  label: _codeMode ? 'Code on' : 'Code off',
-                  radius: 16,
-                  lift: false,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: _codeMode ? TC.berryT : Colors.transparent,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: _codeMode ? TC.berryT : TC.line,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: ExcludeSemantics(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.code_rounded,
-                            size: 16,
-                            color: _codeMode ? TC.berryD : TC.muted,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Code',
-                            style: inter(
-                              size: 13,
-                              weight: FontWeight.w800,
-                              color: _codeMode ? TC.berryD : TC.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
           Semantics(
             label: 'Your post',
             child: TextField(
@@ -566,24 +523,35 @@ class HomeFeedState extends State<HomeFeed> {
             const SizedBox(height: 8),
             Text(_postError!, style: inter(size: 13, color: TC.roseD)),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  '$length / $maxLength',
-                  style: inter(
-                    size: 13,
-                    color: length > maxLength ? TC.roseD : TC.muted,
-                  ),
-                ),
+              // Nudged left so its icon lines up with the text above.
+              Transform.translate(
+                offset: const Offset(-10, 0),
+                child: _codeToggle(),
               ),
+              Expanded(
+                child: length == 0
+                    ? const SizedBox.shrink()
+                    : Text(
+                        '$length / $maxLength',
+                        maxLines: 1,
+                        overflow: TextOverflow.fade,
+                        softWrap: false,
+                        textAlign: TextAlign.right,
+                        style: inter(
+                          size: 13,
+                          color: length > maxLength ? TC.roseD : TC.muted,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
               SizedBox(
-                width: 130,
+                width: 96,
                 child: PillButton(
                   label: _posting ? 'Sharing…' : 'Share',
-                  icon: Icons.send_rounded,
-                  height: 44,
+                  height: 40,
                   busy: _posting,
                   enabled: canShare,
                   onTap: _share,
@@ -592,6 +560,42 @@ class HomeFeedState extends State<HomeFeed> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// </> Code: post as a code block (snippets, curl, JSON…).
+  Widget _codeToggle() {
+    final color = _codeMode ? TC.berryD : TC.muted;
+    return Semantics(
+      selected: _codeMode,
+      child: Pressable(
+        onTap: () => setState(() => _codeMode = !_codeMode),
+        label: _codeMode ? 'Code on' : 'Code off',
+        radius: 10,
+        lift: false,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: _codeMode ? TC.berryT : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: ExcludeSemantics(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.code_rounded, size: 18, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  'Code',
+                  style: inter(size: 14, weight: FontWeight.w500, color: color),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -612,14 +616,14 @@ class HomeFeedState extends State<HomeFeed> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: p.mine ? TC.berry : TC.berryT,
+                    color: p.mine ? TC.ink : TC.track,
                   ),
                   child: Text(
                     initial,
                     style: inter(
-                      size: 15,
+                      size: 14,
                       weight: FontWeight.w800,
-                      color: p.mine ? TC.onBerry : TC.berryD,
+                      color: p.mine ? TC.bg : TC.ink,
                     ),
                   ),
                 ),
@@ -706,7 +710,7 @@ class HomeFeedState extends State<HomeFeed> {
   }) => Pressable(
     onTap: onTap,
     label: semantics,
-    radius: 22,
+    radius: 12,
     lift: false,
     child: SizedBox(
       height: 44,

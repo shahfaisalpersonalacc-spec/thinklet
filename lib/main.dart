@@ -63,8 +63,8 @@ class _ThinkletAppState extends State<ThinkletApp> {
         useMaterial3: true,
         brightness: brightness,
         scaffoldBackgroundColor: TC.bg,
-        fontFamily: 'Nunito',
-        fontFamilyFallback: const ['NotoSansDevanagari'],
+        fontFamily: 'Geist',
+        fontFamilyFallback: const ['Nunito', 'NotoSansDevanagari'],
         colorScheme: ColorScheme.fromSeed(
           seedColor: TC.berry,
           brightness: brightness,
@@ -88,7 +88,7 @@ class _ThinkletAppState extends State<ThinkletApp> {
         dialogTheme: DialogThemeData(
           backgroundColor: TC.card,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
         checkboxTheme: CheckboxThemeData(
@@ -96,7 +96,7 @@ class _ThinkletAppState extends State<ThinkletApp> {
             (s) => s.contains(WidgetState.selected) ? TC.ink : null,
           ),
           checkColor: WidgetStatePropertyAll(TC.bg),
-          side: BorderSide(color: TC.ink, width: 1.5),
+          side: BorderSide(color: TC.ink),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
       ),

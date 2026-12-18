@@ -36,8 +36,8 @@
   <style>
     /* Dark by default, like the app; light if that was picked last time
        (set by the script just below, before anything is drawn). */
-    :root { --page: #17151F; --splash: #17151F; }
-    :root.light { --page: #FAF8FF; --splash: #EFEBFF; }
+    :root { --page: #0F1114; --splash: #0F1114; --mark: #FFDD4A; --tick: #0F1114; }
+    :root.light { --page: #F5F6F8; --splash: #F5F6F8; --mark: #14161A; --tick: #FFDD4A; }
     body { margin: 0; background: var(--page); }
     /* Splash shown while Flutter loads; removed on its first frame. */
     #splash {
@@ -67,16 +67,14 @@
 <body>
   <div id="splash" role="img" aria-label="Thinklet is loading">
     <svg viewBox="0 0 1024 1024" aria-hidden="true">
-      <g style="transform-origin: 512px 457px; animation: iconrise .8s cubic-bezier(.2,.9,.25,1) both">
-        <rect x="212" y="222" width="600" height="470" rx="160" fill="#6F5CE6"/>
-        <path d="M372 464l100 100 190-214" fill="none" stroke="#FFFFFF" stroke-width="64"
+      <g style="transform-origin: 512px 452px; animation: iconrise .8s cubic-bezier(.2,.9,.25,1) both">
+        <rect x="202" y="212" width="620" height="480" rx="150" style="fill: var(--mark)"/>
+        <path d="M372 462l104 104 186-222" fill="none" stroke-width="70"
               stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="440"
-              style="animation: icondraw .7s ease-out .55s both"/>
+              style="stroke: var(--tick); animation: icondraw .7s ease-out .55s both"/>
       </g>
-      <circle cx="296" cy="786" r="50" fill="#FFB59E"
-              style="transform-origin: 296px 786px; animation: icondot .5s cubic-bezier(.2,.9,.3,1.3) .5s both"/>
-      <circle cx="206" cy="862" r="26" fill="#9BDDBB"
-              style="transform-origin: 206px 862px; animation: icondot .5s cubic-bezier(.2,.9,.3,1.3) .7s both"/>
+      <circle cx="290" cy="800" r="56"
+              style="fill: var(--mark); transform-origin: 290px 800px; animation: icondot .5s cubic-bezier(.2,.9,.3,1.3) .5s both"/>
     </svg>
   </div>
   <script>

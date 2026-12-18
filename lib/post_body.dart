@@ -206,7 +206,7 @@ class _CodeBlockState extends State<CodeBlock> {
       decoration: BoxDecoration(
         color: TC.track,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: TC.line, width: 1.5),
+        border: Border.all(color: TC.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -221,7 +221,7 @@ class _CodeBlockState extends State<CodeBlock> {
                 Pressable(
                   onTap: _copy,
                   label: _copied ? 'Copied' : 'Copy code',
-                  radius: 18,
+                  radius: 12,
                   lift: false,
                   child: SizedBox(
                     height: 36,

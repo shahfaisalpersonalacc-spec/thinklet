@@ -72,6 +72,16 @@ flutter:
   # Bundled so text renders right on the first frame and offline (no runtime
   # download from Google). Only the weights the app uses. SIL Open Font License.
   fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Geist-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Geist-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Geist-Bold.ttf
+          weight: 700
     - family: Nunito
       fonts:
         - asset: assets/fonts/Nunito-Medium.ttf
@@ -132,12 +142,12 @@ flutter:
 flutter_launcher_icons:
   image_path: "assets/icon/app_icon.png"
   android: true
-  adaptive_icon_background: "#EFEBFF"
+  adaptive_icon_background: "#FFDD4A"
   adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
   adaptive_icon_foreground_inset: 0
   ios: true
   remove_alpha_ios: true
-  background_color_ios: "#EFEBFF"
+  background_color_ios: "#FFDD4A"
   windows:
     generate: true
     icon_size: 256

@@ -183,27 +183,34 @@ class _PopState extends State<Pop> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Thinklet mark: a purple thought bubble with a check and a peach dot.
-/// Same colours in both themes, as in the design.
+/// Thinklet mark: a thought bubble with a highlighter-yellow check. Ink
+/// bubble on light, yellow bubble on dark.
 class ThinkletLogo extends StatelessWidget {
   const ThinkletLogo({super.key, this.size = 30});
   final double size;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: CustomPaint(size: Size.square(size), painter: const _LogoPainter()),
+    child: CustomPaint(
+      size: Size.square(size),
+      painter: _LogoPainter(AppTheme.dark.value),
+    ),
   );
 }
 
 class _LogoPainter extends CustomPainter {
-  const _LogoPainter();
+  const _LogoPainter(this.dark);
+  final bool dark;
+
+  static const _ink = Color(0xFF14161A);
+  static const _yellow = Color(0xFFFFDD4A);
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 64);
     canvas.drawRRect(
-      RRect.fromLTRBR(6, 6, 58, 46, const Radius.circular(14)),
-      Paint()..color = const Color(0xFF6F5CE6),
+      RRect.fromLTRBR(6, 7, 58, 47, const Radius.circular(13)),
+      Paint()..color = dark ? _yellow : _ink,
     );
     canvas.drawPath(
       Path()
@@ -211,21 +218,22 @@ class _LogoPainter extends CustomPainter {
         ..lineTo(29, 34)
         ..lineTo(44, 17),
       Paint()
-        ..color = const Color(0xFFFFFFFF)
+        ..color = dark ? const Color(0xFF0F1114) : _yellow
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
+        ..strokeWidth = 6.5
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
     canvas.drawCircle(
-      const Offset(15, 55),
-      5.5,
-      Paint()..color = const Color(0xFFFFB59E),
+      const Offset(14, 56),
+      5,
+      Paint()..color = dark ? _yellow : _ink,
     );
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _LogoPainter oldDelegate) =>
+      oldDelegate.dark != dark;
 }
 
 /// Brand: logo + "Thinklet".
@@ -237,9 +245,9 @@ class Brand extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      ThinkletLogo(size: web ? 34 : 30),
-      const SizedBox(width: 9),
-      Text('Thinklet', style: grotesk(size: web ? 22 : 20, spacing: -0.3)),
+      ThinkletLogo(size: web ? 26 : 24),
+      const SizedBox(width: 8),
+      Text('Thinklet', style: grotesk(size: web ? 22 : 20, spacing: -0.5)),
     ],
   );
 }
@@ -491,10 +499,10 @@ class Pill extends StatelessWidget {
       delay: const Duration(milliseconds: 200),
       child: Container(
         height: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: color ?? TC.mint,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(6),
         ),
         child: Center(
           widthFactor: 1,
@@ -512,8 +520,8 @@ class Pill extends StatelessWidget {
   }
 }
 
-/// Round chip button used for languages and tones: card with a line when
-/// idle, filled with [activeColor] (a soft tint) and [activeText] when on.
+/// Chip button used for languages: plain muted text when idle, filled
+/// with [activeColor] (a soft tint) and [activeText] when on.
 class ChoiceChipButton extends StatelessWidget {
   const ChoiceChipButton({
     super.key,
@@ -537,25 +545,25 @@ class ChoiceChipButton extends StatelessWidget {
       child: Pressable(
         onTap: onTap,
         label: label,
-        radius: 22,
+        radius: 10,
         lift: false,
         pressScale: 0.93,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: selected ? on : TC.card,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: selected ? on : TC.line, width: 1.5),
+            color: selected ? on : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Center(
             widthFactor: 1,
             child: Text(
               label,
               style: inter(
-                weight: FontWeight.w500,
-                color: selected ? (activeText ?? TC.bg) : TC.ink,
+                size: 15,
+                weight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? (activeText ?? TC.bg) : TC.muted,
               ),
             ),
           ),
@@ -574,7 +582,7 @@ enum PillStyle {
   plain, // card, no line
 }
 
-/// The design's rounded button: icon + label, fully round ends.
+/// The design's button: icon + label, gently rounded corners.
 class PillButton extends StatelessWidget {
   const PillButton({
     super.key,
@@ -582,7 +590,7 @@ class PillButton extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.style = PillStyle.primary,
-    this.height = 54,
+    this.height = 48,
     this.enabled = true,
     this.semanticsLabel,
     this.busy = false,
@@ -612,15 +620,15 @@ class PillButton extends StatelessWidget {
       child: Pressable(
         onTap: enabled ? onTap : null,
         label: semanticsLabel ?? label,
-        radius: height / 2,
+        radius: 12,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           height: height,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(height / 2),
-            border: line == null ? null : Border.all(color: line, width: 1.5),
+            borderRadius: BorderRadius.circular(12),
+            border: line == null ? null : Border.all(color: line),
           ),
           // Shrinks to its label when free (the floating New note button);
           // fills the width when its parent sets one.
@@ -655,8 +663,8 @@ class PillButton extends StatelessWidget {
   }
 }
 
-/// Copy button that flips to a filled "Copied" for 1.6 s. Defaults to the
-/// design's soft berry Copy; [plain] is the quieter card version.
+/// Copy button that flips to "Copied" for 1.6 s. Defaults to the design's
+/// accent Copy; [plain] is the quieter outlined version.
 class CopyButton extends StatelessWidget {
   const CopyButton({
     super.key,
@@ -676,21 +684,22 @@ class CopyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = copied ? TC.berry : (plain ? TC.card : TC.berryT);
-    final fg = copied ? TC.onBerry : (plain ? TC.ink : TC.berryD);
+    final bg = plain ? TC.card : TC.berry;
+    final fg = plain ? TC.ink : TC.onBerry;
     return Opacity(
       opacity: enabled ? 1 : .45,
       child: Pressable(
         onTap: enabled ? onTap : null,
         label: copied ? 'Copied' : label,
-        radius: height / 2,
+        radius: 12,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           height: height,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(height / 2),
+            borderRadius: BorderRadius.circular(12),
+            border: plain ? Border.all(color: TC.line) : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -736,16 +745,17 @@ class GhostButton extends StatelessWidget {
   );
 }
 
-/// 44 px round icon button: card with a line (the design's header buttons).
+/// 44 px icon button: a bare icon by default (the design's header
+/// buttons); [filled] / [border] give it a card and a line.
 class RoundIconButton extends StatelessWidget {
   const RoundIconButton({
     super.key,
     required this.icon,
     required this.label,
     required this.onTap,
-    this.filled = true,
+    this.filled = false,
     this.color,
-    this.border = true,
+    this.border = false,
     this.badge,
   });
   final IconData icon;
@@ -763,7 +773,7 @@ class RoundIconButton extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       label: label,
-      radius: 22,
+      radius: 10,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -771,14 +781,14 @@ class RoundIconButton extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(10),
               color: filled ? TC.card : Colors.transparent,
-              border: border ? Border.all(color: TC.line, width: 1.5) : null,
+              border: border ? Border.all(color: TC.line) : null,
             ),
-            child: Icon(icon, size: 18, color: color ?? TC.ink),
+            child: Icon(icon, size: 21, color: color ?? TC.ink),
           ),
           if (badge != null && badge! > 0)
-            Positioned(top: -5, right: -5, child: CountBadge(badge!)),
+            Positioned(top: 0, right: 0, child: CountBadge(badge!)),
         ],
       ),
     );
@@ -793,17 +803,18 @@ class CountBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: Container(
-      constraints: const BoxConstraints(minWidth: 20),
-      height: 20,
+      constraints: const BoxConstraints(minWidth: 18),
+      height: 18,
       padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
         color: TC.berry,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: TC.bg, width: 2),
       ),
       alignment: Alignment.center,
       child: Text(
         count > 99 ? '99+' : '$count',
-        style: inter(size: 11, weight: FontWeight.w800, color: TC.onBerry),
+        style: inter(size: 10, weight: FontWeight.w800, color: TC.onBerry),
       ),
     ),
   );
@@ -827,13 +838,13 @@ class ThemeToggle extends StatelessWidget {
   }
 }
 
-/// Surface card used by result/tone panels: card, 1.5 px line, 22 radius.
+/// Surface card used by result/tone panels: card, 1 px line, 16 radius.
 class PanelCard extends StatelessWidget {
   const PanelCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.radius = 22,
+    this.radius = 16,
     this.color,
     this.borderColor,
   });
@@ -853,7 +864,7 @@ class PanelCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         border: borderColor == Colors.transparent
             ? null
-            : Border.all(color: borderColor ?? TC.line, width: 1.5),
+            : Border.all(color: borderColor ?? TC.line),
       ),
       child: child,
     );

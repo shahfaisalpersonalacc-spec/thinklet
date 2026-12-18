@@ -40,78 +40,70 @@ class Palette {
   final Map<String, Color> notes; // note colour name -> background
 
   static const light = Palette(
-    bg: Color(0xFFFAF8FF),
+    bg: Color(0xFFF5F6F8),
     card: Color(0xFFFFFFFF),
-    line: Color(0xFFE9E5F5),
-    track: Color(0xFFF1EEFA),
-    ink: Color(0xFF2A2840),
-    muted: Color(0xFF6B6885),
-    berry: Color(0xFF6F5CE6),
-    berryD: Color(0xFF5A47D6),
-    berryT: Color(0xFFEFEBFF),
-    mint: Color(0xFFDFF5EA),
-    mintD: Color(0xFF17694A),
-    peach: Color(0xFFFFE8DD),
-    peachD: Color(0xFFA8481F),
-    butter: Color(0xFFFFF1C2),
-    butterD: Color(0xFF7A5A00),
-    rose: Color(0xFFFFE3EA),
-    roseD: Color(0xFFB82E55),
+    line: Color(0xFFE2E5EA),
+    track: Color(0xFFECEEF2),
+    ink: Color(0xFF14161A),
+    muted: Color(0xFF5A606B),
+    berry: Color(0xFF3B5BFD), // the one accent: main buttons, active states
+    berryD: Color(0xFF2A45D9),
+    berryT: Color(0xFFE8ECFF),
+    mint: Color(0xFFFFE58A), // highlighter mark on corrected words
+    mintD: Color(0xFF14161A),
+    peach: Color(0xFFE8ECFF), // translations share the accent tint
+    peachD: Color(0xFF2A45D9),
+    butter: Color(0xFFECEEF2), // tone: a quiet neutral
+    butterD: Color(0xFF14161A),
+    rose: Color(0xFFFDECEA),
+    roseD: Color(0xFFC0281C),
     onBerry: Color(0xFFFFFFFF),
-    veil: Color(0x122A2840), // ink 7%
-    veil2: Color(0x472A2840), // ink 28%
-    backdrop: Color(0x522A2840), // ink 32%
-    notes: {
-      'lime': Color(0xFFDDF3B0),
-      'purple': Color(0xFFE3DBFF),
-      'blue': Color(0xFFD6E8FF),
-      'orange': Color(0xFFFFF1C2),
-      'pink': Color(0xFFFFDCEB),
-      'teal': Color(0xFFCFF3EC),
-      'mint': Color(0xFFDFF5EA),
-      'red': Color(0xFFFFDADB),
-      'indigo': Color(0xFFDCE0FF),
-      'gray': Color(0xFFECEAF2),
-      'brown': Color(0xFFF1E2D3),
-    },
+    veil: Color(0x1214161A), // ink 7%
+    veil2: Color(0x4714161A), // ink 28%
+    backdrop: Color(0x6614161A), // ink 40%
+    notes: _noteDots,
   );
 
   static const dark = Palette(
-    bg: Color(0xFF17151F),
-    card: Color(0xFF211E2C),
-    line: Color(0xFF34304A),
-    track: Color(0xFF100F17),
-    ink: Color(0xFFF4F1FF),
-    muted: Color(0xFFA8A3C2),
-    berry: Color(0xFF9C8CFF),
-    berryD: Color(0xFFCBC2FF),
-    berryT: Color(0xFF2E2850),
-    mint: Color(0xFF1C3A2E),
-    mintD: Color(0xFF8FE0B8),
-    peach: Color(0xFF43271C),
-    peachD: Color(0xFFFFB59E),
-    butter: Color(0xFF3D3312),
-    butterD: Color(0xFFF2CF5B),
-    rose: Color(0xFF45202C),
-    roseD: Color(0xFFFF9DB5),
-    onBerry: Color(0xFF17151F),
+    bg: Color(0xFF0F1114),
+    card: Color(0xFF171A1F),
+    line: Color(0xFF2B3039),
+    track: Color(0xFF20242B),
+    ink: Color(0xFFF1F3F5),
+    muted: Color(0xFFA0A7B2),
+    berry: Color(0xFF8196FF),
+    berryD: Color(0xFFB4C0FF),
+    berryT: Color(0xFF1E2648),
+    mint: Color(0xFF4A4528), // dim highlighter
+    mintD: Color(0xFFFFE680),
+    peach: Color(0xFF1E2648),
+    peachD: Color(0xFFB4C0FF),
+    butter: Color(0xFF20242B),
+    butterD: Color(0xFFF1F3F5),
+    rose: Color(0xFF3A1D1A),
+    roseD: Color(0xFFFF8A7A),
+    onBerry: Color(0xFF0F1114),
     veil: Color(0x17FFFFFF), // white 9%
     veil2: Color(0x52FFFFFF), // white 32%
-    backdrop: Color(0x99000000),
-    notes: {
-      'lime': Color(0xFF2C3A16),
-      'purple': Color(0xFF2E2850),
-      'blue': Color(0xFF1B2F4A),
-      'orange': Color(0xFF3D3312),
-      'pink': Color(0xFF44213A),
-      'teal': Color(0xFF153B37),
-      'mint': Color(0xFF1C3A2E),
-      'red': Color(0xFF4A1D22),
-      'indigo': Color(0xFF262B5E),
-      'gray': Color(0xFF2E2C38),
-      'brown': Color(0xFF3D2C1F),
-    },
+    backdrop: Color(0x9E000000),
+    notes: _noteDots,
   );
+
+  /// Note label colours: a small dot beside the title and the picker
+  /// swatch (the same in both themes).
+  static const _noteDots = <String, Color>{
+    'lime': Color(0xFF8DB92E),
+    'mint': Color(0xFF3DBE8B),
+    'teal': Color(0xFF2FB8A6),
+    'blue': Color(0xFF4C8DF6),
+    'indigo': Color(0xFF6272F0),
+    'purple': Color(0xFF8E7CF0),
+    'pink': Color(0xFFEC6FA7),
+    'red': Color(0xFFE5605A),
+    'orange': Color(0xFFF29E38),
+    'brown': Color(0xFFA8794F),
+    'gray': Color(0xFF8A919C),
+  };
 }
 
 /// Light / dark switch for the whole app, remembered on this device. Dark
@@ -189,18 +181,19 @@ class TC {
   static Color get backdrop => _p.backdrop;
 }
 
-const _family = 'Nunito';
-const _fallback = ['NotoSansDevanagari'];
+/// Geist when it is bundled (see pubspec.yaml); Nunito until then.
+const _family = 'Geist';
+const _fallback = ['Nunito', 'NotoSansDevanagari'];
 
-/// The design sets body text at 600, labels at 700 and buttons/titles at
-/// 800; the screens ask for 400/500/600, which map onto those.
+/// The design sets body text at 400, labels at 500 and buttons/titles at
+/// 600; anything heavier the screens ask for is drawn at 600.
 FontWeight _weight(FontWeight w) => w.value <= 400
-    ? FontWeight.w600
+    ? FontWeight.w400
     : w.value == 500
-    ? FontWeight.w700
-    : FontWeight.w800;
+    ? FontWeight.w500
+    : FontWeight.w600;
 
-/// Body text (Nunito).
+/// Body text.
 TextStyle inter({
   double size = 14,
   FontWeight weight = FontWeight.w400,
@@ -217,7 +210,7 @@ TextStyle inter({
   letterSpacing: spacing,
 );
 
-/// Headings (Nunito ExtraBold, slightly tight).
+/// Headings (bold and tight).
 TextStyle grotesk({
   double size = 20,
   FontWeight weight = FontWeight.w800,
@@ -228,10 +221,10 @@ TextStyle grotesk({
   fontFamily: _family,
   fontFamilyFallback: _fallback,
   fontSize: size,
-  fontWeight: FontWeight.w800,
+  fontWeight: FontWeight.w700,
   color: color ?? TC.text,
   height: height,
-  letterSpacing: spacing ?? -size * 0.015,
+  letterSpacing: spacing ?? -size * 0.028,
 );
 
 /// Small uppercase section label ("YOUR LINE", "CORRECTED"...).
@@ -239,8 +232,8 @@ TextStyle capsLabel([Color? color]) => TextStyle(
   fontFamily: _family,
   fontFamilyFallback: _fallback,
   fontSize: 11,
-  fontWeight: FontWeight.w800,
-  letterSpacing: 0.8,
+  fontWeight: FontWeight.w600,
+  letterSpacing: 0.6,
   color: color ?? TC.muted,
 );
 

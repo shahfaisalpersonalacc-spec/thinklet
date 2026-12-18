@@ -965,8 +965,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     ),
                   ),
                 if (nav)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                  Container(
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                    decoration: BoxDecoration(
+                      border: Border(top: BorderSide(color: TC.line)),
+                    ),
                     child: _phoneColumn(_tabSwitch(stretch: true)),
                   )
                 else
@@ -1125,13 +1129,20 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       children: [
         ExcludeFocus(
           excluding: _histOpen,
-          child: _tab == AppTab.notes
-              ? _webNotes()
-              : _tab == AppTab.home
-              ? _webHome()
-              : fit
-              ? _webPage(c, fit: true)
-              : SingleChildScrollView(child: _webPage(c, fit: false)),
+          child: Column(
+            children: [
+              _webBar(),
+              Expanded(
+                child: _tab == AppTab.notes
+                    ? _webNotes()
+                    : _tab == AppTab.home
+                    ? _webHome()
+                    : fit
+                    ? _webPage(c, fit: true)
+                    : SingleChildScrollView(child: _webPage(c, fit: false)),
+              ),
+            ],
+          ),
         ),
         ..._webHistory(c),
       ],
@@ -1146,10 +1157,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Too short for the headline: the text box needs the room.
-        if (c.maxHeight >= 720) ...[
-          _headline(web: true, compact: compact),
-          SizedBox(height: compact ? 14 : 18),
-        ],
         _modeBlock(),
         const SizedBox(height: 18),
         if (fit)
@@ -1194,8 +1201,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Rise(child: _webHeader()),
-              SizedBox(height: compact ? 12 : 16),
+              SizedBox(height: compact ? 4 : 8),
               if (fit) Expanded(child: columns) else columns,
             ],
           ),
@@ -1209,12 +1215,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1160),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _webHeader(),
-            const SizedBox(height: 16),
             Expanded(
               child: Center(
                 child: ConstrainedBox(
@@ -1244,11 +1248,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _webHeader(),
-            const SizedBox(height: 16),
-            Expanded(child: _notesPage(wide: true)),
-          ],
+          children: [Expanded(child: _notesPage(wide: true))],
         ),
       ),
     ),
@@ -1277,67 +1277,74 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   /// Write | Notes switch: at the bottom on phones ([stretch]), in the
   /// header (240 px) on wide screens. The open one is filled berry.
+  /// Home / Write / Notes. [stretch]: the phone's bottom bar (icon over
+  /// label); otherwise the wide header's text tabs.
   Widget _tabSwitch({bool stretch = false}) {
     Widget seg(AppTab t, String label, IconData icon) {
       final on = _tab == t;
-      final color = on ? TC.onBerry : TC.muted;
-      return Expanded(
-        child: Semantics(
-          selected: on,
-          child: Pressable(
-            onTap: () => _setTab(t),
-            label: label,
-            radius: 22,
-            lift: false,
-            pressScale: 0.96,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: on ? TC.berry : Colors.transparent,
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 17, color: color),
-                    const SizedBox(width: 8),
-                    Text(
+      final color = on ? (stretch ? TC.berry : TC.berryD) : TC.muted;
+      final weight = on ? FontWeight.w600 : FontWeight.w500;
+      return Semantics(
+        selected: on,
+        child: Pressable(
+          onTap: () => _setTab(t),
+          label: label,
+          radius: 10,
+          lift: false,
+          pressScale: 0.96,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            height: stretch ? 54 : 44,
+            padding: EdgeInsets.symmetric(horizontal: stretch ? 0 : 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: !stretch && on ? TC.berryT : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: ExcludeSemantics(
+              child: stretch
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 22, color: color),
+                        const SizedBox(height: 4),
+                        Text(
+                          label,
+                          style: inter(size: 12, weight: weight, color: color),
+                        ),
+                      ],
+                    )
+                  : Text(
                       label,
-                      style: inter(
-                        size: 14,
-                        weight: FontWeight.w800,
-                        color: color,
-                      ),
+                      style: inter(size: 15, weight: weight, color: color),
                     ),
-                  ],
-                ),
-              ),
             ),
           ),
         ),
       );
     }
 
-    return Container(
-      width: stretch ? double.infinity : 340,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: TC.card,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: TC.line, width: 1.5),
-      ),
-      child: Row(
+    final home = seg(AppTab.home, 'Home', Icons.home_outlined);
+    final write = seg(AppTab.write, 'Write', Icons.edit_outlined);
+    final notes = seg(AppTab.notes, 'Notes', Icons.description_outlined);
+    if (stretch) {
+      return Row(
         children: [
-          seg(AppTab.home, 'Home', Icons.home_outlined),
-          const SizedBox(width: 4),
-          seg(AppTab.write, 'Write', Icons.edit_outlined),
-          const SizedBox(width: 4),
-          seg(AppTab.notes, 'Notes', Icons.description_outlined),
+          Expanded(child: home),
+          Expanded(child: write),
+          Expanded(child: notes),
         ],
-      ),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        home,
+        const SizedBox(width: 2),
+        write,
+        const SizedBox(width: 2),
+        notes,
+      ],
     );
   }
 
@@ -1492,19 +1499,131 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: Pressable(
         onTap: _openProfile,
         label: 'Profile',
-        radius: 22,
+        radius: 12,
         child: Container(
-          width: 44,
-          height: 44,
+          width: 32,
+          height: 32,
+          margin: const EdgeInsets.all(6),
           alignment: Alignment.center,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: TC.berry),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: TC.ink),
           child: ExcludeSemantics(
             child: Text(
               name.isEmpty ? '?' : name[0].toUpperCase(),
-              style: inter(
-                size: 17,
-                weight: FontWeight.w800,
-                color: TC.onBerry,
+              style: inter(size: 13, weight: FontWeight.w800, color: TC.bg),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Phones get the design's bottom sheets; wide screens a panel under the
+  /// header buttons.
+  bool get _phone => MediaQuery.sizeOf(context).width < 700;
+
+  /// A titled panel with a close button: bottom sheet on phones, top-right
+  /// card on wide screens. [body] gets the panel's own context.
+  Future<T?> _openPanel<T>({
+    required String title,
+    required String closeLabel,
+    required Widget Function(BuildContext c) body,
+  }) {
+    Widget content(BuildContext c) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: inter(size: 20, weight: FontWeight.w600),
+                ),
+              ),
+            ),
+            Transform.translate(
+              offset: const Offset(10, 0),
+              child: RoundIconButton(
+                icon: Icons.close_rounded,
+                label: closeLabel,
+                onTap: () => Navigator.pop(c),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Flexible(child: body(c)),
+      ],
+    );
+    if (_phone) {
+      return showModalBottomSheet<T>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: TC.card,
+        barrierColor: TC.backdrop,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (c) => ValueListenableBuilder<bool>(
+          valueListenable: AppTheme.dark,
+          builder: (c, _, _) => SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(c).height * 0.85,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: TC.line,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Flexible(child: content(c)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return showDialog<T>(
+      context: context,
+      barrierColor: TC.backdrop,
+      builder: (c) => SafeArea(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 70, 24, 16),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: AppTheme.dark,
+              builder: (c, _, _) => Material(
+                color: TC.card,
+                elevation: 8,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  width: 360,
+                  constraints: const BoxConstraints(maxHeight: 520),
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: TC.line),
+                  ),
+                  child: content(c),
+                ),
               ),
             ),
           ),
@@ -1513,139 +1632,237 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
-  /// Profile menu (top right): name and email, username, theme, sign out.
+  /// Profile: who you are on Home, username, theme, notifications, sign out.
   Future<void> _openProfile() async {
-    final action = await showDialog<String>(
-      context: context,
-      barrierColor: Colors.black26,
-      builder: (c) => SafeArea(
-        child: Align(
-          alignment: Alignment.topRight,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 64, 16, 16),
-            child: ValueListenableBuilder<bool>(
-              valueListenable: AppTheme.dark,
-              builder: (c, dark, _) => Material(
-                color: TC.card,
-                elevation: 8,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  width: 280,
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: TC.line, width: 1.5),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _profile?.name ?? '…',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: inter(size: 16, weight: FontWeight.w800),
-                            ),
-                            if (_profile != null)
-                              Text(
-                                _profile!.email,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: inter(size: 13, color: TC.muted),
-                              ),
-                          ],
+    final action = await _openPanel<String>(
+      title: 'Profile',
+      closeLabel: 'Close profile',
+      body: (c) {
+        final name = _profile?.name ?? '…';
+        final notifier = Notifier.instance;
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 14),
+                child: Row(
+                  children: [
+                    ExcludeSemantics(
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: TC.ink,
+                        ),
+                        child: Text(
+                          name.isEmpty ? '?' : name[0].toUpperCase(),
+                          style: inter(
+                            size: 21,
+                            weight: FontWeight.w600,
+                            color: TC.bg,
+                          ),
                         ),
                       ),
-                      Divider(height: 1, color: TC.line),
-                      const SizedBox(height: 4),
-                      _menuRow(
-                        Icons.badge_outlined,
-                        _profile?.username == null
-                            ? 'Choose a username'
-                            : 'Change username',
-                        () => Navigator.pop(c, 'rename'),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: inter(size: 18, weight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _profile?.username == null
+                                ? (_profile?.email ?? '')
+                                : 'Shown on your Home posts',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: inter(size: 14, color: TC.muted),
+                          ),
+                        ],
                       ),
-                      _menuRow(
-                        dark
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                        dark ? 'Switch to light mode' : 'Switch to dark mode',
-                        AppTheme.toggle,
-                      ),
-                      if (Notifier.instance.supported)
-                        _menuRow(
-                          Notifier.instance.permission == 'granted'
-                              ? Icons.notifications_active_outlined
-                              : Icons.notifications_off_outlined,
-                          switch (Notifier.instance.permission) {
-                            'granted' => 'Notifications on',
-                            'denied' => 'Notifications blocked',
-                            _ => 'Turn on notifications',
-                          },
-                          () => _notificationsTapped(c),
-                        ),
-                      _menuRow(
-                        Icons.logout_rounded,
-                        'Sign out',
-                        () => Navigator.pop(c, 'signout'),
-                        color: TC.roseD,
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            ),
+              _menuRow(
+                Icons.badge_outlined,
+                _profile?.username == null
+                    ? 'Choose a username'
+                    : 'Change username',
+                () => Navigator.pop(c, 'rename'),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: TC.muted,
+                ),
+              ),
+              _appearanceRow(AppTheme.dark.value),
+              if (notifier.supported)
+                _menuRow(
+                  Icons.notifications_none_rounded,
+                  'Notifications',
+                  () => _notificationsTapped(c),
+                  trailing: ExcludeSemantics(
+                    child: Switch(
+                      value: notifier.permission == 'granted',
+                      activeTrackColor: TC.berry,
+                      onChanged: (_) => _notificationsTapped(c),
+                    ),
+                  ),
+                ),
+              _menuRow(
+                Icons.logout_rounded,
+                'Sign out',
+                () => Navigator.pop(c, 'signout'),
+                color: TC.roseD,
+              ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
     if (!mounted) return;
     if (action == 'signout') _signOut();
     if (action == 'rename') _changeUsername();
   }
 
+  /// One profile row: line on top, muted icon, label, optional trailing.
   Widget _menuRow(
     IconData icon,
     String label,
     VoidCallback onTap, {
     Color? color,
+    Widget? trailing,
   }) => Pressable(
     onTap: onTap,
     label: label,
-    radius: 14,
+    radius: 0,
     lift: false,
-    child: SizedBox(
-      height: 48,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: ExcludeSemantics(
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: color ?? TC.ink),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: inter(
-                    size: 15,
-                    weight: FontWeight.w600,
-                    color: color ?? TC.ink,
-                  ),
+    pressScale: 0.99,
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 52),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: TC.line)),
+      ),
+      child: Row(
+        children: [
+          ExcludeSemantics(
+            child: Icon(icon, size: 20, color: color ?? TC.muted),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: ExcludeSemantics(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: inter(
+                  size: 16,
+                  weight: FontWeight.w500,
+                  color: color ?? TC.ink,
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+          ?trailing,
+        ],
       ),
     ),
   );
+
+  /// Profile menu: "Appearance" with a Light | Dark switch.
+  Widget _appearanceRow(bool dark) {
+    Widget seg(String label, IconData icon, bool on) {
+      final color = on ? TC.ink : TC.muted;
+      return Semantics(
+        selected: on,
+        child: Pressable(
+          onTap: on ? null : AppTheme.toggle,
+          label: 'Switch to ${label.toLowerCase()} mode',
+          radius: 8,
+          lift: false,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: on ? TC.card : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: ExcludeSemantics(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: color),
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    style: inter(
+                      size: 13,
+                      weight: on ? FontWeight.w600 : FontWeight.w500,
+                      color: color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 52),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: TC.line)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.zero,
+        child: Row(
+          children: [
+            Icon(
+              dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+              size: 20,
+              color: TC.muted,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                'Appearance',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: inter(size: 16, weight: FontWeight.w500),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: TC.track,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  seg('Light', Icons.light_mode_outlined, !dark),
+                  seg('Dark', Icons.dark_mode_outlined, dark),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// Asks for a new username and saves it (the user's posts follow).
   Future<void> _changeUsername() async {
@@ -1683,114 +1900,109 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _bellButton() => Tooltip(
     message: 'Notifications',
-    child: RoundIconButton(
-      icon: _unread > 0
-          ? Icons.notifications_active_rounded
-          : Icons.notifications_none_rounded,
-      label: _unread > 0 ? 'Notifications, $_unread new' : 'Notifications',
-      onTap: _openAlerts,
-      badge: _unread,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        RoundIconButton(
+          icon: Icons.notifications_none_rounded,
+          label: _unread > 0 ? 'Notifications, $_unread new' : 'Notifications',
+          onTap: _openAlerts,
+        ),
+        // The design's small accent dot for unread mentions.
+        if (_unread > 0)
+          Positioned(
+            top: 9,
+            right: 9,
+            child: IgnorePointer(
+              child: Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: TC.berry,
+                  border: Border.all(color: TC.bg, width: 2),
+                ),
+              ),
+            ),
+          ),
+      ],
     ),
   );
 
-  /// Bell panel (top right): newest first; opening it marks all as read.
+  /// Mentions, newest first; opening the panel marks them all read.
   Future<void> _openAlerts() async {
     final api = widget.api;
     if (api != null && _unread > 0) {
       setState(() => _unread = 0);
       api.markNotificationsRead().catchError((_) {});
     }
-    final open = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black26,
-      builder: (c) => SafeArea(
-        child: Align(
-          alignment: Alignment.topRight,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 64, 16, 16),
-            child: Material(
-              color: TC.card,
-              elevation: 8,
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                width: 320,
-                constraints: const BoxConstraints(maxHeight: 440),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: TC.line, width: 1.5),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                      child: Text(
-                        'Notifications',
-                        style: inter(size: 16, weight: FontWeight.w800),
-                      ),
-                    ),
-                    Divider(height: 1, color: TC.line),
-                    if (_alerts.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          'Nothing yet. When someone mentions you with @ in '
-                          'a post, it shows here for 24 hours.',
-                          style: inter(size: 13, height: 1.5, color: TC.muted),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.all(6),
-                          children: [
-                            for (final n in _alerts)
-                              _alertRow(n, () => Navigator.pop(c, true)),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
+    final alerts = _alerts;
+    final open = await _openPanel<bool>(
+      title: 'Notifications',
+      closeLabel: 'Close notifications',
+      body: (c) => alerts.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'Nothing yet. When someone mentions you with @ in a post, '
+                'it shows here for 24 hours.',
+                style: inter(size: 14, height: 1.5, color: TC.muted),
               ),
+            )
+          : ListView(
+              shrinkWrap: true,
+              children: [
+                for (final n in alerts)
+                  _alertRow(n, () => Navigator.pop(c, true)),
+                Container(
+                  padding: const EdgeInsets.only(top: 12),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: TC.line)),
+                  ),
+                  child: Text(
+                    'Mentions stay here for 24 hours.',
+                    style: inter(size: 13, color: TC.muted),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ),
-      ),
     );
     if (open == true && mounted) _setTab(AppTab.home);
+    // Read now: the dots go on the next opening.
+    if (mounted) {
+      setState(() => _alerts = [for (final n in _alerts) n.asRead()]);
+    }
   }
 
   Widget _alertRow(AppNotification n, VoidCallback onTap) => Pressable(
     onTap: onTap,
     label: '${n.actor} mentioned you: ${n.body}',
-    radius: 14,
+    radius: 0,
     lift: false,
-    child: Padding(
-      padding: const EdgeInsets.all(10),
+    pressScale: 0.99,
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: TC.line)),
+      ),
       child: ExcludeSemantics(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              width: 32,
-              height: 32,
+              width: 36,
+              height: 36,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: TC.berryT,
+                color: TC.track,
               ),
               child: Text(
                 n.actor.isEmpty ? '?' : n.actor[0].toUpperCase(),
-                style: inter(
-                  size: 14,
-                  weight: FontWeight.w800,
-                  color: TC.berryD,
-                ),
+                style: inter(size: 15, weight: FontWeight.w600),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1800,25 +2012,35 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       children: [
                         TextSpan(
                           text: n.actor,
-                          style: inter(size: 14, weight: FontWeight.w800),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        TextSpan(
-                          text: ' mentioned you · ${ago(n.at)}',
-                          style: inter(size: 13, color: TC.muted),
-                        ),
+                        const TextSpan(text: ' mentioned you'),
                       ],
                     ),
+                    style: inter(size: 15, height: 1.45),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
-                    n.body,
+                    '“${n.body}”',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: inter(size: 13, height: 1.4),
+                    style: inter(size: 15, height: 1.45, color: TC.muted),
                   ),
+                  const SizedBox(height: 3),
+                  Text(ago(n.at), style: inter(size: 13, color: TC.muted)),
                 ],
               ),
             ),
+            if (!n.read)
+              Container(
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(top: 7, left: 8),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: TC.berry,
+                ),
+              ),
           ],
         ),
       ),
@@ -1831,78 +2053,59 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       icon: Icons.history_rounded,
       label: 'Open history',
       onTap: () => setState(() => _histOpen = true),
-      badge: _history.length,
     ),
   );
 
-  /// Phone header: brand, then theme, history and sign out.
+  /// Phone header: brand, then History (on Write), the bell and profile.
   Widget _mobileHeader() => Row(
     children: [
-      // Shrinks on very narrow phones instead of pushing the buttons off.
-      Flexible(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
+      // Takes the free space (so the buttons sit at the right edge) and
+      // shrinks on very narrow phones instead of pushing them off.
+      Expanded(
+        child: Align(
           alignment: Alignment.centerLeft,
-          child: const Brand(),
+          child: FittedBox(fit: BoxFit.scaleDown, child: const Brand()),
         ),
       ),
-      const Spacer(),
-      if (!_signedIn) ...[const ThemeToggle(), const SizedBox(width: 8)],
-      _historyButton(),
-      if (_signedIn) ...[
-        const SizedBox(width: 8),
-        _bellButton(),
-        const SizedBox(width: 8),
-        _profileButton(),
-      ],
+      if (!_signedIn) const ThemeToggle(),
+      if (!_signedIn || _tab == AppTab.write) _historyButton(),
+      if (_signedIn) ...[_bellButton(), _profileButton()],
     ],
   );
 
-  /// Wide header: brand | Write/Notes | theme, History, sign out.
+  /// Wide header: brand, Home/Write/Notes, then theme, history, bell and
+  /// profile. It sits in the full-width bar from [_webBar].
   Widget _webHeader() => Row(
     children: [
       const Brand(web: true),
-      const Spacer(),
+      const SizedBox(width: 28),
       if (widget.api != null) _tabSwitch(),
       const Spacer(),
-      if (!_signedIn) ...[const ThemeToggle(), const SizedBox(width: 8)],
-      Pressable(
-        onTap: () => setState(() => _histOpen = true),
-        label: 'History',
-        radius: 22,
-        child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: TC.card,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: TC.line, width: 1.5),
-          ),
-          child: ExcludeSemantics(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.history_rounded, size: 17, color: TC.ink),
-                const SizedBox(width: 8),
-                Text('History', style: inter(weight: FontWeight.w500)),
-                if (_history.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  CountBadge(_history.length),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-      if (_signedIn) ...[
-        const SizedBox(width: 8),
-        _bellButton(),
-        const SizedBox(width: 8),
-        _profileButton(),
-      ],
+      const ThemeToggle(),
+      _historyButton(),
+      if (_signedIn) ...[_bellButton(), _profileButton()],
     ],
   );
 
+  /// The design's web header: a card-coloured bar with a line under it.
+  Widget _webBar() => Container(
+    decoration: BoxDecoration(
+      color: TC.card,
+      border: Border(bottom: BorderSide(color: TC.line)),
+    ),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1200),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+          child: Rise(child: _webHeader()),
+        ),
+      ),
+    ),
+  );
+
+  // The current design has no headline; kept for narrow experiments.
+  // ignore: unused_element
   Widget _headline({required bool web, bool compact = false}) => Semantics(
     header: true,
     child: Text.rich(
@@ -1928,11 +2131,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           label: 'Mode',
           container: true,
           child: Container(
-            height: 52,
-            padding: const EdgeInsets.all(4),
+            height: 44,
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: TC.track,
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(11),
             ),
             child: Stack(
               children: [
@@ -1948,10 +2151,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: TC.card,
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(8),
                         boxShadow: const [
                           BoxShadow(
-                            color: Color(0x24141220),
+                            color: Color(0x1F000000),
                             blurRadius: 3,
                             offset: Offset(0, 1),
                           ),
@@ -2012,9 +2215,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _segButton(
     String label,
-    IconData icon,
+    IconData _, // the design's switch is text only
     bool selected,
-    Color iconColor,
+    Color _,
     VoidCallback onTap,
   ) {
     return Semantics(
@@ -2022,25 +2225,21 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: Pressable(
         onTap: onTap,
         label: label,
-        radius: 22,
+        radius: 8,
         lift: false,
-        pressScale: 0.95,
+        pressScale: 0.97,
         child: SizedBox(
-          height: 44,
+          height: 38,
           child: ExcludeSemantics(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 16, color: selected ? iconColor : TC.muted),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: inter(
-                    weight: FontWeight.w800,
-                    color: selected ? TC.ink : TC.muted,
-                  ),
+            child: Center(
+              child: Text(
+                label,
+                style: inter(
+                  size: 15,
+                  weight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? TC.ink : TC.muted,
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -2059,8 +2258,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: TC.card,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: checking ? TC.berry : TC.line, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: checking ? TC.berry : TC.line),
       ),
       child: Stack(
         children: [
@@ -2151,7 +2350,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       Pressable(
                         onTap: _clear,
                         label: 'Clear',
-                        radius: 22,
+                        radius: 12,
                         lift: false,
                         child: Container(
                           height: 44,
@@ -2216,13 +2415,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   height: 44,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: TC.berryT,
+                    color: TC.card,
+                    border: Border.all(color: TC.line),
                   ),
-                  child: Icon(
-                    Icons.mic_none_rounded,
-                    size: 20,
-                    color: TC.berryD,
-                  ),
+                  child: Icon(Icons.mic_none_rounded, size: 20, color: TC.ink),
                 ),
               ),
       ),
@@ -2243,7 +2439,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     menuPadding: const EdgeInsets.symmetric(vertical: 6),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: TC.line, width: 1.5),
+      side: BorderSide(color: TC.line),
     ),
     onSelected: (l) => setState(() => _speakIn = l),
     itemBuilder: (_) => [
@@ -2279,8 +2475,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       padding: const EdgeInsets.only(left: 12, right: 8),
       decoration: BoxDecoration(
         color: TC.card,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: TC.line, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: TC.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2299,7 +2495,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _actionRow({required bool web}) {
     final checking = _phase == Phase.checking;
     final translate = _mode == Mode.translate;
-    final h = web ? 56.0 : 54.0;
+    final h = web ? 48.0 : 50.0;
     final primary = PillButton(
       label: checking
           ? (translate ? 'Translating…' : 'Checking…')
@@ -2390,7 +2586,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: TC.rose,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2477,17 +2673,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _correctedCard({required bool web}) {
     final style = inter(size: web ? 17 : 16, height: 1.7);
-    final fx = style.copyWith(color: TC.mintD, fontWeight: FontWeight.w800);
+    final fx = style.copyWith(color: TC.mintD);
     final spans = <InlineSpan>[];
     var k = 0;
 
     Widget chip(String t, int i) => Pop(
       delay: Duration(milliseconds: 150 + i * 90),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
         decoration: BoxDecoration(
           color: TC.mint,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(3),
         ),
         child: Text(t, style: fx),
       ),
@@ -2596,17 +2792,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     width: double.infinity,
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: TC.butter,
-      borderRadius: BorderRadius.circular(22),
+      color: TC.card,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: TC.line),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(Icons.auto_awesome_outlined, size: 15, color: TC.butterD),
+            Icon(Icons.auto_awesome_outlined, size: 15, color: TC.muted),
             const SizedBox(width: 6),
-            Text('BETTER WAY TO SAY IT', style: capsLabel(TC.butterD)),
+            Text('BETTER WAY TO SAY IT', style: capsLabel()),
           ],
         ),
         const SizedBox(height: 10),
@@ -2666,7 +2863,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       _saveToNote(title: title, result: result, source: source)
                 : null,
             label: saved ? 'Saved to notes' : 'Save to notes',
-            radius: 22,
+            radius: 12,
             lift: false,
             child: Container(
               height: 44,
@@ -2946,34 +3143,23 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           ],
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final t in tones)
-              ChoiceChipButton(
-                label: t.name,
-                selected: t.name == _tone,
-                onTap: () => _pickTone(t.name),
-                activeColor: TC.butter,
-                activeText: TC.butterD,
-              ),
-          ],
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final t in tones) _toneRow(t)],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Container(
-          constraints: BoxConstraints(minHeight: web ? 132 : 150),
-          padding: const EdgeInsets.all(16),
+          constraints: BoxConstraints(minHeight: web ? 120 : 132),
+          padding: const EdgeInsets.only(top: 14),
           decoration: BoxDecoration(
-            color: TC.bg,
-            borderRadius: BorderRadius.circular(18),
+            border: Border(top: BorderSide(color: TC.line)),
           ),
           child: Semantics(
             liveRegion: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_tone.toUpperCase(), style: capsLabel(TC.butterD)),
+                Text(_tone.toUpperCase(), style: capsLabel()),
                 const SizedBox(height: 8),
                 preview,
               ],
@@ -3011,6 +3197,61 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           ],
         ),
       ],
+    );
+  }
+
+  /// One tone in the list: its name, what it is for, and a check when on.
+  Widget _toneRow(Tone t) {
+    final on = t.name == _tone;
+    final guide = t.guide.endsWith('.')
+        ? t.guide.substring(0, t.guide.length - 1)
+        : t.guide;
+    return Semantics(
+      selected: on,
+      child: Pressable(
+        onTap: () => _pickTone(t.name),
+        label: t.name,
+        radius: 10,
+        lift: false,
+        pressScale: 0.98,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: on ? TC.track : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: ExcludeSemantics(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t.name,
+                        style: inter(size: 15, weight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        guide.isEmpty
+                            ? ''
+                            : guide[0].toUpperCase() + guide.substring(1),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: inter(size: 13, color: TC.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (on) Icon(Icons.check_rounded, size: 18, color: TC.ink),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -3054,7 +3295,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   decoration: BoxDecoration(
                     color: TC.card,
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(30),
+                      top: Radius.circular(14),
                     ),
                   ),
                   child: SafeArea(
@@ -3128,13 +3369,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   onTap: () =>
                       _removeHistory(_history.map((h) => h.id).toList()),
                   label: 'Delete all',
-                  radius: 22,
+                  radius: 12,
                   child: Container(
                     height: 44,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
                       color: TC.rose,
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: ExcludeSemantics(
                       child: Row(
@@ -3227,8 +3468,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
                       decoration: BoxDecoration(
                         color: TC.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: TC.line, width: 1.5),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: TC.line),
                       ),
                       child: Row(
                         children: [
@@ -3367,7 +3608,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               child: Container(
                 decoration: BoxDecoration(
                   color: TC.bg,
-                  border: Border(left: BorderSide(color: TC.line, width: 1.5)),
+                  border: Border(left: BorderSide(color: TC.line)),
                 ),
                 child: _historyPanel(web: true),
               ),
@@ -3781,7 +4022,7 @@ class _DashedBorderPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rrect = RRect.fromRectAndRadius(
       Offset.zero & size,
-      const Radius.circular(22),
+      const Radius.circular(12),
     );
     final path = Path()..addRRect(rrect.deflate(0.5));
     final paint = Paint()

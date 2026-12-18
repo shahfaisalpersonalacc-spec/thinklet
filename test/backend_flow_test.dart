@@ -338,7 +338,7 @@ void main() {
     await settle(tester);
     expect(find.text('Welcome back'), findsNothing);
     expect(
-      find.text('SHARE WITH EVERYONE'),
+      find.bySemanticsLabel(RegExp('^Your post')),
       findsOneWidget,
     ); // sign-in opens Home
     expect(find.bySemanticsLabel('Notes'), findsOneWidget); // header switch
@@ -389,7 +389,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), FakeBackend.code);
     await settle(tester);
-    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget); // signed in: Home
+    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget); // signed in: Home
     expect(server.accounts['new@example.com']!.verified, isTrue);
     expect(server.usernames['new_user'], 'new@example.com');
   });
@@ -412,7 +412,7 @@ void main() {
     expect(find.textContaining('zed@example.com'), findsOneWidget);
     await tester.enterText(find.byType(TextField), FakeBackend.code);
     await settle(tester);
-    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget);
   });
 
   testWidgets('unconfirmed sign-in goes to the code; forgot password resets', (
@@ -449,7 +449,7 @@ void main() {
     await tester.enterText(fields.at(2), 'brandnewpass');
     await tester.tap(find.text('Save and sign in'));
     await settle(tester);
-    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget);
     expect(server.accounts['ali@example.com']!.password, 'brandnewpass');
   });
 
@@ -710,7 +710,7 @@ void main() {
     });
     await tester.tap(find.bySemanticsLabel('Home'));
     await settle(tester);
-    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget);
     expect(find.text('Good morning everyone'), findsOneWidget);
     expect(find.text('sara'), findsOneWidget);
     expect(
@@ -839,13 +839,13 @@ void main() {
     expect(find.bySemanticsLabel('Notifications, 1 new'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Notifications, 1 new'));
     await settle(tester);
-    expect(find.text('Thanks @me_user for the tip'), findsOneWidget);
+    expect(find.text('“Thanks @me_user for the tip”'), findsOneWidget);
     expect(server.alerts.single['read'], isTrue);
     await tester.tap(
       find.bySemanticsLabel('sara mentioned you: Thanks @me_user for the tip'),
     );
     await settle(tester);
-    expect(find.text('SHARE WITH EVERYONE'), findsOneWidget); // opened Home
+    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget); // opened Home
     expect(find.bySemanticsLabel('Notifications'), findsOneWidget); // no badge
   });
 
@@ -1112,7 +1112,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Profile'));
     await settle(tester);
     expect(find.text('me_user'), findsOneWidget);
-    expect(find.text('me@example.com'), findsOneWidget);
+    expect(find.text('Shown on your Home posts'), findsOneWidget);
 
     // Theme switch stays in the menu.
     final wasDark = AppTheme.dark.value;

@@ -69,6 +69,15 @@ class AppNotification {
   final String? postId;
   final bool read;
   final DateTime at;
+
+  AppNotification asRead() => AppNotification(
+    id: id,
+    actor: actor,
+    body: body,
+    read: true,
+    at: at,
+    postId: postId,
+  );
 }
 
 /// A message on the Home wall.
