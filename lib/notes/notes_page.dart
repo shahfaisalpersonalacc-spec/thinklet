@@ -1046,7 +1046,7 @@ class NotesPageState extends State<NotesPage> {
   }
 
   Widget _card(Note n, {bool grid = false}) {
-    final dot = n.colorValue; // the note's colour: a dot beside the title
+    final fill = n.fillValue; // the note's colour fills the whole card
     final selected = _open?.id == n.id;
     final items = n.checklist ? ChecklistItem.parse(n.body) : const [];
     final content = Column(
@@ -1054,14 +1054,6 @@ class NotesPageState extends State<NotesPage> {
       children: [
         Row(
           children: [
-            if (dot != null) ...[
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 8),
-            ],
             Expanded(
               child: Text(
                 n.title.isEmpty ? 'Untitled' : n.title,
@@ -1233,10 +1225,10 @@ class NotesPageState extends State<NotesPage> {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
-        color: TC.card,
+        color: fill ?? TC.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: selected ? TC.berry : TC.line,
+          color: selected ? TC.berry : (fill ?? TC.line),
           width: selected ? 2 : 1,
         ),
       ),

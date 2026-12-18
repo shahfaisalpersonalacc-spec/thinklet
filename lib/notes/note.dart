@@ -75,6 +75,9 @@ class Note {
   bool get trashed => deletedAt != null;
   Color? get colorValue => noteColors[color];
 
+  /// Background for the note's card and editor (null: plain card).
+  Color? get fillValue => AppTheme.p.noteFills[color];
+
   bool get isEmpty => title.trim().isEmpty && body.trim().isEmpty;
 
   int get wordCount => RegExp(

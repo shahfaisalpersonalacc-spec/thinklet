@@ -26,6 +26,7 @@ class Palette {
     required this.veil2,
     required this.backdrop,
     required this.notes,
+    required this.noteFills,
   });
 
   final Color bg, card, line, track, ink, muted;
@@ -37,7 +38,8 @@ class Palette {
   final Color onBerry; // text on berry / ink buttons
   final Color veil, veil2; // soft fills on coloured notes
   final Color backdrop; // behind sheets and dialogs
-  final Map<String, Color> notes; // note colour name -> background
+  final Map<String, Color> notes; // note colour name -> swatch dot
+  final Map<String, Color> noteFills; // note colour name -> card background
 
   static const light = Palette(
     bg: Color(0xFFF5F6F8),
@@ -62,6 +64,19 @@ class Palette {
     veil2: Color(0x4714161A), // ink 28%
     backdrop: Color(0x6614161A), // ink 40%
     notes: _noteDots,
+    noteFills: {
+      'lime': Color(0xFFDDF3B0),
+      'mint': Color(0xFFDFF5EA),
+      'teal': Color(0xFFCFF3EC),
+      'blue': Color(0xFFD6E8FF),
+      'indigo': Color(0xFFDCE0FF),
+      'purple': Color(0xFFE3DBFF),
+      'pink': Color(0xFFFFDCEB),
+      'red': Color(0xFFFFDADB),
+      'orange': Color(0xFFFFF1C2),
+      'brown': Color(0xFFF1E2D3),
+      'gray': Color(0xFFE6E8EC),
+    },
   );
 
   static const dark = Palette(
@@ -87,6 +102,19 @@ class Palette {
     veil2: Color(0x52FFFFFF), // white 32%
     backdrop: Color(0x9E000000),
     notes: _noteDots,
+    noteFills: {
+      'lime': Color(0xFF2C3A16),
+      'mint': Color(0xFF1C3A2E),
+      'teal': Color(0xFF153B37),
+      'blue': Color(0xFF1B2F4A),
+      'indigo': Color(0xFF262B5E),
+      'purple': Color(0xFF2E2850),
+      'pink': Color(0xFF44213A),
+      'red': Color(0xFF4A1D22),
+      'orange': Color(0xFF3D3312),
+      'brown': Color(0xFF3D2C1F),
+      'gray': Color(0xFF292D35),
+    },
   );
 
   /// Note label colours: a small dot beside the title and the picker

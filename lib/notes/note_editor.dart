@@ -249,9 +249,8 @@ class _NoteEditorState extends State<NoteEditor> {
 
   @override
   Widget build(BuildContext context) {
-    // The editor stays a plain card; the note's colour shows in the picker
-    // and as a dot in the list.
-    final bg = TC.card;
+    // The whole editor takes the note's colour, like its card in the list.
+    final bg = _note.fillValue ?? TC.card;
     final web = !widget.fullScreen;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
