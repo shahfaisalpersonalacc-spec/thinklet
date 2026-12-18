@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../native_text_area.dart';
 import '../post_body.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -735,18 +736,29 @@ class _NoteEditorState extends State<NoteEditor> {
         ),
       );
 
-  Widget _bodyField({required bool web}) => TextField(
-    controller: _body,
-    onChanged: (v) => _change({'body': v}),
-    maxLines: null,
-    minLines: 10,
-    style: inter(size: web ? 17 : 16, height: web ? 1.7 : 1.6),
-    cursorColor: TC.ink,
-    decoration: InputDecoration.collapsed(
-      hintText: 'Write your note…',
-      hintStyle: inter(size: web ? 17 : 16, color: TC.muted),
-    ),
-  );
+  Widget _bodyField({required bool web}) => useNativeTextArea
+      ? NativeTextArea(
+          controller: _body,
+          onChanged: (v) => _change({'body': v}),
+          style: inter(size: web ? 17 : 16, height: web ? 1.7 : 1.6),
+          label: 'Note text',
+          hint: 'Write your note…',
+          minLines: 10,
+          // Scrolls inside past this, so the page itself still scrolls.
+          maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+        )
+      : TextField(
+          controller: _body,
+          onChanged: (v) => _change({'body': v}),
+          maxLines: null,
+          minLines: 10,
+          style: inter(size: web ? 17 : 16, height: web ? 1.7 : 1.6),
+          cursorColor: TC.ink,
+          decoration: InputDecoration.collapsed(
+            hintText: 'Write your note…',
+            hintStyle: inter(size: web ? 17 : 16, color: TC.muted),
+          ),
+        );
 
   Widget _checklist() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
