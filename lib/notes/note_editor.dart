@@ -64,6 +64,10 @@ class _NoteEditorState extends State<NoteEditor> {
   /// code boxes with Copy. Edit switches to the raw text.
   late bool _formatted = _note.body.contains('```');
 
+  // Checklist rows: height of a one-line item, and of each line of text.
+  static const _itemRow = 48.0;
+  static const _itemLine = 22.0;
+
   // Checklist mode: one controller + focus per line.
   final _items = <ChecklistItem>[];
   final _itemText = <TextEditingController>[];
@@ -752,22 +756,27 @@ class _NoteEditorState extends State<NoteEditor> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (var i = 0; i < _items.length; i++)
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 34,
-                child: Checkbox(
-                  value: _items[i].done,
-                  onChanged: (v) {
-                    setState(() => _items[i].done = v ?? false);
-                    _change({'body': ChecklistItem.format(_items)}, now: true);
-                  },
-                ),
+        // Long items wrap; the tick box and X stay beside the first line.
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 34,
+              height: _itemRow,
+              child: Checkbox(
+                value: _items[i].done,
+                onChanged: (v) {
+                  setState(() => _items[i].done = v ?? false);
+                  _change({'body': ChecklistItem.format(_items)}, now: true);
+                },
               ),
-              const SizedBox(width: 4),
-              Expanded(
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: (_itemRow - _itemLine) / 2,
+                ),
                 child: TextField(
                   controller: _itemText[i],
                   focusNode: _itemFocus[i],
@@ -776,10 +785,18 @@ class _NoteEditorState extends State<NoteEditor> {
                     _itemsChanged();
                   },
                   onSubmitted: (_) => _addItem(i),
+                  maxLines: null,
+                  // Not multiline: Enter must add the next item, never a line
+                  // break, since each saved line is one item.
+                  keyboardType: TextInputType.text,
                   textInputAction: TextInputAction.next,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.singleLineFormatter,
+                  ],
                   style:
                       inter(
                         size: 16,
+                        height: _itemLine / 16,
                         color: _items[i].done ? TC.muted : TC.ink,
                       ).copyWith(
                         decoration: _items[i].done
@@ -789,18 +806,27 @@ class _NoteEditorState extends State<NoteEditor> {
                   cursorColor: TC.ink,
                   decoration: InputDecoration.collapsed(
                     hintText: 'List item',
-                    hintStyle: inter(size: 16, color: TC.muted),
+                    hintStyle: inter(
+                      size: 16,
+                      height: _itemLine / 16,
+                      color: TC.muted,
+                    ),
                   ),
                 ),
               ),
-              _icon(
-                Icons.close_rounded,
-                'Remove item',
-                () => _removeItem(i),
-                color: TC.muted,
+            ),
+            SizedBox(
+              height: _itemRow,
+              child: Center(
+                child: _icon(
+                  Icons.close_rounded,
+                  'Remove item',
+                  () => _removeItem(i),
+                  color: TC.muted,
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       Align(
         alignment: Alignment.centerLeft,

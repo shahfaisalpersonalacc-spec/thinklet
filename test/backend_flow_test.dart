@@ -559,6 +559,49 @@ void main() {
     expect(server.notes.single['deleted_at'], isNull);
   });
 
+  testWidgets('checklist: a long item wraps, Enter still adds the next one', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+    await tester.tap(find.text('New note'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Turn into checklist'));
+    await settle(tester);
+
+    final item = find.widgetWithText(TextField, '').last;
+    await tester.enterText(item, 'milk');
+    await settle(tester);
+    final oneLine = tester.getSize(find.widgetWithText(TextField, 'milk'));
+
+    // Longer than any row: grows down instead of being cut off.
+    final long = List.filled(40, 'groceries').join(' ');
+    await tester.enterText(find.widgetWithText(TextField, 'milk'), long);
+    await settle(tester);
+    final field = find.widgetWithText(TextField, long);
+    expect(
+      tester.getSize(field).height,
+      greaterThanOrEqualTo(oneLine.height * 2),
+    );
+    // The tick box stays beside the first line.
+    expect(
+      tester.getCenter(find.byType(Checkbox).first).dy,
+      closeTo(tester.getTopLeft(field).dy + oneLine.height / 2, 1),
+    );
+
+    // Enter adds an item, not a line break.
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await settle(tester);
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    // A pasted line break can't split an item in two.
+    await tester.enterText(find.widgetWithText(TextField, '').last, 'a\nb');
+    await tester.pump(const Duration(milliseconds: 1500)); // autosave delay
+    await settle(tester);
+    expect(server.notes.single['body'], '[ ] $long\n[ ] ab');
+  });
+
   testWidgets('reload shows a note changed somewhere else', (tester) async {
     await start(tester, signedIn: true);
     server.notes.add({
