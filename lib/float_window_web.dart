@@ -84,7 +84,8 @@ class _BrowserPane extends FloatPane {
   late final JSFunction _changed = ((web.Event _) => _report()).toJS;
 
   web.HTMLTextAreaElement? _text; // plain note
-  final _rows = <(web.HTMLInputElement, web.HTMLInputElement)>[]; // checklist
+  final _rows =
+      <(web.HTMLInputElement, web.HTMLTextAreaElement)>[]; // checklist
   bool _checklist = false;
   String _ink = '';
 
@@ -160,22 +161,46 @@ class _BrowserPane extends FloatPane {
     _text = t;
   }
 
-  web.HTMLInputElement _addRow(ChecklistItem item, int at) {
+  web.HTMLTextAreaElement _addRow(ChecklistItem item, int at) {
     final doc = _win.document;
     final row = doc.createElement('div') as web.HTMLDivElement;
-    _style(row, {'display': 'flex', 'gap': '8px', 'padding': '4px 0'});
+    _style(row, {
+      'display': 'flex',
+      'gap': '8px',
+      'padding': '4px 0',
+      'align-items': 'flex-start', // tick stays beside the first line
+    });
     final box = doc.createElement('input') as web.HTMLInputElement;
     box
       ..type = 'checkbox'
       ..checked = item.done;
     box.addEventListener('change', _changed);
-    final text = doc.createElement('input') as web.HTMLInputElement;
+    // A textarea so long items wrap; it grows with its text.
+    final text = doc.createElement('textarea') as web.HTMLTextAreaElement;
     text
+      ..rows = 1
       ..value = item.text
       ..placeholder = 'List item';
     _bare(text);
-    _style(text, {'flex': '1', 'font-size': '15px'});
-    text.addEventListener('input', _changed);
+    _style(text, {
+      'flex': '1',
+      'min-width': '0',
+      'font-size': '15px',
+      'line-height': '1.4',
+      'resize': 'none',
+      'overflow': 'hidden',
+      'field-sizing': 'content',
+    });
+    text.addEventListener(
+      'input',
+      ((web.Event _) {
+        // Each saved line is one item: a pasted line break becomes a space.
+        if (text.value.contains('\n')) {
+          text.value = text.value.replaceAll(RegExp(r'[\r\n]+'), ' ');
+        }
+        _report();
+      }).toJS,
+    );
     // Enter adds a line, Backspace on an empty line removes it.
     text.addEventListener(
       'keydown',
