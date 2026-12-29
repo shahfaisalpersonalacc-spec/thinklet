@@ -73,6 +73,11 @@ class _NoteEditorState extends State<NoteEditor> {
   /// code boxes with Copy. Edit switches to the raw text.
   late bool _formatted = _note.body.contains('```');
 
+  // Checklist rows: height of a one-line item, and of each line of text.
+  static const _itemRow = 48.0;
+  static const _itemLine = 22.0;
+  static const _itemHandle = 28.0; // drag handle, left of the tick box
+
   // Checklist mode: one controller + focus per line.
   final _items = <ChecklistItem>[];
   final _itemText = <TextEditingController>[];
@@ -229,6 +234,17 @@ class _NoteEditorState extends State<NoteEditor> {
     _itemsChanged();
   }
 
+  /// Item dragged from [from] to [to]; its tick, text and focus go with it.
+  void _moveItem(int from, int to) {
+    if (from == to) return;
+    setState(() {
+      _items.insert(to, _items.removeAt(from));
+      _itemText.insert(to, _itemText.removeAt(from));
+      _itemFocus.insert(to, _itemFocus.removeAt(from));
+    });
+    _change({'body': ChecklistItem.format(_items)}, now: true);
+  }
+
   // -------------------------------------------------------------- tags
 
   void _addTag(String raw) {
@@ -262,6 +278,7 @@ class _NoteEditorState extends State<NoteEditor> {
     final bg = _note.fillValue ?? TC.card;
     final web = !widget.fullScreen;
     final floating = widget.floating;
+    final side = floating ? 16.0 : (web ? 24.0 : 20.0);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
       decoration: BoxDecoration(
@@ -278,35 +295,63 @@ class _NoteEditorState extends State<NoteEditor> {
             child: _toolbar(),
           ),
           Expanded(
-            child: ListView(
-              padding: floating
-                  ? const EdgeInsets.fromLTRB(16, 4, 16, 16)
-                  : EdgeInsets.fromLTRB(web ? 24 : 20, 12, web ? 24 : 20, 20),
-              children: [
-                if (!floating) ...[
-                  Align(alignment: Alignment.centerLeft, child: _folderMenu()),
-                  const SizedBox(height: 14),
-                ],
-                TextField(
-                  controller: _title,
-                  onChanged: (v) => _change({'title': v}),
-                  maxLength: 200,
-                  style: grotesk(
-                    size: floating ? 18 : (web ? 32 : 28),
-                    spacing: -0.5,
+            // One scroll view for it all, so dragging a checklist item to the
+            // edge scrolls the note.
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    side,
+                    floating ? 4 : 12,
+                    side,
+                    0,
                   ),
-                  cursorColor: TC.ink,
-                  decoration: InputDecoration.collapsed(
-                    hintText: 'Title',
-                    hintStyle: grotesk(
-                      size: floating ? 18 : (web ? 32 : 28),
-                      color: TC.muted,
-                    ),
-                  ).copyWith(counterText: ''),
+                  sliver: SliverList.list(
+                    children: [
+                      if (!floating) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _folderMenu(),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      TextField(
+                        controller: _title,
+                        onChanged: (v) => _change({'title': v}),
+                        maxLength: 200,
+                        style: grotesk(
+                          size: floating ? 18 : (web ? 32 : 28),
+                          spacing: -0.5,
+                        ),
+                        cursorColor: TC.ink,
+                        decoration: InputDecoration.collapsed(
+                          hintText: 'Title',
+                          hintStyle: grotesk(
+                            size: floating ? 18 : (web ? 32 : 28),
+                            color: TC.muted,
+                          ),
+                        ).copyWith(counterText: ''),
+                      ),
+                      if (!floating) ...[
+                        const SizedBox(height: 14),
+                        _tagsRow(),
+                      ],
+                      SizedBox(height: floating ? 10 : 14),
+                      if (!_note.checklist) _plainBody(web: web),
+                    ],
+                  ),
                 ),
-                if (!floating) ...[const SizedBox(height: 14), _tagsRow()],
-                SizedBox(height: floating ? 10 : 14),
-                if (_note.checklist) _checklist() else _plainBody(web: web),
+                if (_note.checklist)
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    sliver: _checklist(bg),
+                  ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(side, 0, side, 20),
+                  sliver: SliverToBoxAdapter(
+                    child: _note.checklist ? _addItemButton() : null,
+                  ),
+                ),
               ],
             ),
           ),
@@ -814,93 +859,147 @@ class _NoteEditorState extends State<NoteEditor> {
     ),
   );
 
-  Widget _checklist() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _checklist(Color bg) => SliverReorderableList(
+    itemCount: _items.length,
+    itemBuilder: (_, i) =>
+        KeyedSubtree(key: ObjectKey(_items[i]), child: _checklistItem(i)),
+    // The field moves into the lifted row, so close its keyboard first.
+    onReorderStart: (i) => _itemFocus[i].unfocus(),
+    onReorderItem: _moveItem,
+    // The row being dragged: a shade off the note's colour, lifted.
+    proxyDecorator: (child, _, _) => Material(
+      color: Color.alphaBlend(TC.veil, bg),
+      elevation: 6,
+      borderRadius: BorderRadius.circular(12),
+      child: child,
+    ),
+  );
+
+  /// Handle, tick box, text, X. Long items wrap; the rest stays beside the
+  /// first line. Only the handle drags, so the text can still be selected
+  /// and the note scrolled.
+  Widget _checklistItem(int i) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      for (var i = 0; i < _items.length; i++)
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 34,
-                child: Checkbox(
-                  value: _items[i].done,
-                  onChanged: (v) {
-                    setState(() => _items[i].done = v ?? false);
-                    _change({'body': ChecklistItem.format(_items)}, now: true);
-                  },
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: TextField(
-                  controller: _itemText[i],
-                  focusNode: _itemFocus[i],
-                  onChanged: (v) {
-                    _items[i].text = v;
-                    _itemsChanged();
-                  },
-                  onSubmitted: (_) => _addItem(i),
-                  textInputAction: TextInputAction.next,
-                  style:
-                      inter(
-                        size: 16,
-                        color: _items[i].done ? TC.muted : TC.ink,
-                      ).copyWith(
-                        decoration: _items[i].done
-                            ? TextDecoration.lineThrough
-                            : null,
-                      ),
-                  cursorColor: TC.ink,
-                  decoration: InputDecoration.collapsed(
-                    hintText: 'List item',
-                    hintStyle: inter(size: 16, color: TC.muted),
-                  ),
-                ),
-              ),
-              _icon(
-                Icons.close_rounded,
-                'Remove item',
-                () => _removeItem(i),
+      ReorderableDragStartListener(
+        index: i,
+        child: Semantics(
+          label: 'Drag to move item',
+          child: MouseRegion(
+            cursor: SystemMouseCursors.grab,
+            child: Container(
+              width: _itemHandle,
+              height: _itemRow,
+              alignment: Alignment.centerLeft,
+              color: Colors.transparent, // the whole box can be grabbed
+              child: Icon(
+                Icons.drag_indicator_rounded,
+                size: 20,
                 color: TC.muted,
-              ),
-            ],
-          ),
-        ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: Pressable(
-          onTap: () => _addItem(_items.length - 1),
-          label: 'Add item',
-          radius: 12,
-          lift: false,
-          child: SizedBox(
-            height: 44,
-            child: ExcludeSemantics(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 34,
-                    child: Icon(Icons.add_rounded, size: 20, color: TC.muted),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Add item',
-                    style: inter(
-                      size: 15,
-                      weight: FontWeight.w500,
-                      color: TC.muted,
-                    ),
-                  ),
-                ],
               ),
             ),
           ),
         ),
       ),
+      SizedBox(
+        width: 34,
+        height: _itemRow,
+        child: Checkbox(
+          value: _items[i].done,
+          onChanged: (v) {
+            setState(() => _items[i].done = v ?? false);
+            _change({'body': ChecklistItem.format(_items)}, now: true);
+          },
+        ),
+      ),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: (_itemRow - _itemLine) / 2,
+          ),
+          child: TextField(
+            controller: _itemText[i],
+            focusNode: _itemFocus[i],
+            onChanged: (v) {
+              _items[i].text = v;
+              _itemsChanged();
+            },
+            onSubmitted: (_) => _addItem(i),
+            maxLines: null,
+            // Not multiline: Enter must add the next item, never a line
+            // break, since each saved line is one item.
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.next,
+            inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
+            style:
+                inter(
+                  size: 16,
+                  height: _itemLine / 16,
+                  color: _items[i].done ? TC.muted : TC.ink,
+                ).copyWith(
+                  decoration: _items[i].done
+                      ? TextDecoration.lineThrough
+                      : null,
+                ),
+            cursorColor: TC.ink,
+            decoration: InputDecoration.collapsed(
+              hintText: 'List item',
+              hintStyle: inter(
+                size: 16,
+                height: _itemLine / 16,
+                color: TC.muted,
+              ),
+            ),
+          ),
+        ),
+      ),
+      SizedBox(
+        height: _itemRow,
+        child: Center(
+          child: _icon(
+            Icons.close_rounded,
+            'Remove item',
+            () => _removeItem(i),
+            color: TC.muted,
+          ),
+        ),
+      ),
     ],
+  );
+
+  Widget _addItemButton() => Align(
+    alignment: Alignment.centerLeft,
+    child: Pressable(
+      onTap: () => _addItem(_items.length - 1),
+      label: 'Add item',
+      radius: 12,
+      lift: false,
+      child: SizedBox(
+        height: 44,
+        child: ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(width: _itemHandle),
+              SizedBox(
+                width: 34,
+                child: Icon(Icons.add_rounded, size: 20, color: TC.muted),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'Add item',
+                style: inter(
+                  size: 15,
+                  weight: FontWeight.w500,
+                  color: TC.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
 
   /// Bottom: colour circles, then "Edited … · N words".

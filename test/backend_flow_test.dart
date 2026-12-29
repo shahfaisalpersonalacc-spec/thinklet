@@ -2,6 +2,7 @@
 // Notes tab (editor, autosave, checklist, trash + Undo), expired sign-in.
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:thinklet/api.dart';
 import 'package:thinklet/float_window.dart';
 import 'package:thinklet/home_page.dart';
 import 'package:thinklet/main.dart';
+import 'package:thinklet/notes/note.dart';
 import 'package:thinklet/notify.dart';
 import 'package:thinklet/theme.dart';
 
@@ -561,6 +563,162 @@ void main() {
     await tester.tap(find.text('Restore'));
     await settle(tester);
     expect(server.notes.single['deleted_at'], isNull);
+  });
+
+  testWidgets('checklist: a long item wraps, Enter still adds the next one', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+    await tester.tap(find.text('New note'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Turn into checklist'));
+    await settle(tester);
+
+    final item = find.widgetWithText(TextField, '').last;
+    await tester.enterText(item, 'milk');
+    await settle(tester);
+    final oneLine = tester.getSize(find.widgetWithText(TextField, 'milk'));
+
+    // Longer than any row: grows down instead of being cut off.
+    final long = List.filled(40, 'groceries').join(' ');
+    await tester.enterText(find.widgetWithText(TextField, 'milk'), long);
+    await settle(tester);
+    final field = find.widgetWithText(TextField, long);
+    expect(
+      tester.getSize(field).height,
+      greaterThanOrEqualTo(oneLine.height * 2),
+    );
+    // The tick box stays beside the first line.
+    expect(
+      tester.getCenter(find.byType(Checkbox).first).dy,
+      closeTo(tester.getTopLeft(field).dy + oneLine.height / 2, 1),
+    );
+
+    // Enter adds an item, not a line break.
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await settle(tester);
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    // A pasted line break can't split an item in two.
+    await tester.enterText(find.widgetWithText(TextField, '').last, 'a\nb');
+    await tester.pump(const Duration(milliseconds: 1500)); // autosave delay
+    await settle(tester);
+    expect(server.notes.single['body'], '[ ] $long\n[ ] ab');
+  });
+
+  /// Opens a checklist note with [body] in the editor.
+  Future<void> openChecklist(WidgetTester tester, String body) async {
+    await start(tester, signedIn: true);
+    server.notes.add({
+      'id': 'c1',
+      'title': 'Trip',
+      'body': body,
+      'color': 'none',
+      'tags': [],
+      'pinned': false,
+      'archived': false,
+      'checklist': true,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+    await tester.tap(find.text('Trip'));
+    await settle(tester);
+  }
+
+  /// Drags the item with [text] by its handle, [dy] px down.
+  Future<TestGesture> dragItem(
+    WidgetTester tester,
+    String text,
+    double dy, {
+    PointerDeviceKind kind = PointerDeviceKind.touch,
+  }) async {
+    final row = tester.getTopLeft(find.widgetWithText(TextField, text));
+    final handle = find.byIcon(Icons.drag_indicator_rounded);
+    final at = [
+      for (final e in handle.evaluate())
+        tester.getCenter(find.byWidget(e.widget)),
+    ].reduce((a, b) => (a.dy - row.dy).abs() < (b.dy - row.dy).abs() ? a : b);
+    final g = await tester.startGesture(at, kind: kind);
+    for (var i = 0; i < 20; i++) {
+      await g.moveBy(Offset(0, dy / 20));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    return g;
+  }
+
+  for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+    testWidgets('checklist: drag an item to move it (${kind.name})', (
+      tester,
+    ) async {
+      await openChecklist(tester, '[ ] one\n[x] two\n[ ] three');
+
+      // Mid-edit too: the typed text goes along.
+      await tester.enterText(find.widgetWithText(TextField, 'two'), 'two!');
+      final g = await dragItem(tester, 'two!', 60, kind: kind);
+      await g.up();
+      await settle(tester);
+      expect(server.notes.single['body'], '[ ] one\n[ ] three\n[x] two!');
+
+      // Each row still edits, and removes, its own item.
+      await tester.enterText(find.widgetWithText(TextField, 'three'), '3');
+      await tester.pump(const Duration(milliseconds: 1500)); // autosave delay
+      await settle(tester);
+      expect(server.notes.single['body'], '[ ] one\n[ ] 3\n[x] two!');
+
+      final up = await dragItem(tester, 'two!', -110, kind: kind);
+      await up.up();
+      await settle(tester);
+      expect(server.notes.single['body'], '[x] two!\n[ ] one\n[ ] 3');
+      await tester.tap(find.byTooltip('Remove item').first);
+      await tester.pump(const Duration(milliseconds: 1500));
+      await settle(tester);
+      expect(server.notes.single['body'], '[ ] one\n[ ] 3');
+    });
+  }
+
+  testWidgets('checklist: dragging to the edge scrolls, the text scrolls too', (
+    tester,
+  ) async {
+    final names = [for (var i = 10; i < 50; i++) 'item $i'];
+    await openChecklist(tester, names.map((n) => '[ ] $n').join('\n'));
+
+    // Hold an item at the bottom edge: the note scrolls under it.
+    final g = await dragItem(tester, 'item 10', 530);
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await g.up();
+    await settle(tester);
+    final order = ChecklistItem.parse(
+      server.notes.single['body'] as String,
+    ).map((i) => i.text).toList();
+    expect(order.toSet(), names.toSet());
+    expect(order.indexOf('item 10'), greaterThan(15));
+
+    // Swiping on the text scrolls and moves nothing.
+    final body = server.notes.single['body'];
+    final list = find
+        .ancestor(
+          of: find.byType(SliverReorderableList),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final before = tester.state<ScrollableState>(list).position.pixels;
+    await tester.drag(
+      find.byType(Checkbox).at(3),
+      const Offset(60, 200),
+      warnIfMissed: false,
+    );
+    await settle(tester);
+    expect(
+      tester.state<ScrollableState>(list).position.pixels,
+      lessThan(before),
+    );
+    expect(server.notes.single['body'], body);
   });
 
   testWidgets('reload shows a note changed somewhere else', (tester) async {
