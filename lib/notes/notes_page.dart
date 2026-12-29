@@ -571,18 +571,24 @@ class NotesPageState extends State<NotesPage> {
           );
 
     if (widget.wide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: 380, child: _list()),
-          const SizedBox(width: 24),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: editor ?? _emptyEditor(),
+      // The list grows with the window; the editor takes the rest.
+      return LayoutBuilder(
+        builder: (context, c) => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: (c.maxWidth * 0.38).clamp(340.0, 720.0),
+              child: _list(),
             ),
-          ),
-        ],
+            const SizedBox(width: 24),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: editor ?? _emptyEditor(),
+              ),
+            ),
+          ],
+        ),
       );
     }
     return AnimatedSwitcher(
@@ -1053,9 +1059,9 @@ class NotesPageState extends State<NotesPage> {
     // Room under the last card for the floating New note button.
     final bottom = widget.wide ? 16.0 : 84.0;
     if (_grid) {
-      Widget column(int start) => Column(
+      Widget column(int start, int columns) => Column(
         children: [
-          for (var i = start; i < _notes.length; i += 2)
+          for (var i = start; i < _notes.length; i += columns)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Rise(
@@ -1071,13 +1077,20 @@ class NotesPageState extends State<NotesPage> {
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.only(bottom: bottom),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: column(0)),
-              const SizedBox(width: 10),
-              Expanded(child: column(1)),
-            ],
+          // As many columns as fit: two on a phone, more when there's room.
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final columns = math.max(2, c.maxWidth ~/ 220);
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var k = 0; k < columns; k++) ...[
+                    if (k > 0) const SizedBox(width: 10),
+                    Expanded(child: column(k, columns)),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       );

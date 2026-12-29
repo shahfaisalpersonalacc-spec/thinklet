@@ -914,14 +914,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (_mode == Mode.translate) chrome += 140; // language chips + tip
     if (_hasResult) chrome += 60; // the "Your text | result" tabs
     if (widget.api == null || _keyboardOpen) chrome -= 84; // no bottom switch
-    return (c.maxHeight - chrome).clamp(120.0, 440.0);
+    return (c.maxHeight - chrome).clamp(120.0, 760.0);
   }
 
   bool get _keyboardOpen => MediaQuery.viewInsetsOf(context).bottom > 0;
 
+  /// Phone layout: full width on phones and tablets (the wide layout takes
+  /// over at 900).
   Widget _phoneColumn(Widget child) => Center(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 520),
+      constraints: const BoxConstraints(maxWidth: 860),
       child: child,
     ),
   );
@@ -1205,7 +1207,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1160),
+        constraints: const BoxConstraints(maxWidth: 1800),
         child: Padding(
           padding: EdgeInsets.fromLTRB(24, 20, 24, fit ? 24 : 56),
           child: Column(
@@ -1223,7 +1225,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   /// Wide Home tab: header, then the wall in a readable column.
   Widget _webHome() => Center(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1160),
+      constraints: const BoxConstraints(maxWidth: 1800),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
         child: Column(
@@ -1232,7 +1234,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             Expanded(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
+                  constraints: const BoxConstraints(maxWidth: 1280),
                   child: _homeFeed(),
                 ),
               ),
@@ -1253,7 +1255,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   /// Wide Notes tab: header, then the list and editor side by side.
   Widget _webNotes() => Center(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1160),
+      constraints: const BoxConstraints(maxWidth: 1800),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         child: Column(
@@ -2105,7 +2107,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
     child: Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
+        constraints: const BoxConstraints(maxWidth: 1800),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
           child: Rise(child: _webHeader()),
