@@ -60,7 +60,7 @@ class _BrowserPane extends FloatPane {
     _style(_title, {'font-size': '18px', 'font-weight': '700'});
     _title.addEventListener('input', _changed);
     _holder = doc.createElement('div') as web.HTMLDivElement;
-    _style(_holder, {'flex': '1', 'overflow': 'auto', 'margin-top': '10px'});
+    _style(_holder, {'flex': '1', 'min-height': '0', 'margin-top': '10px'});
     final body = doc.body!;
     _style(body, {
       'margin': '0',
@@ -115,11 +115,18 @@ class _BrowserPane extends FloatPane {
     _ink = c.ink;
     final body = _win.document.body!;
     _style(body, {'background': c.background, 'color': c.ink});
+    // Thin scrollbars in the note's colours, not the browser's white ones
+    // (inherited by the text box).
+    _style(body, {
+      'scrollbar-width': 'thin',
+      'scrollbar-color': '${c.muted} transparent',
+    });
     _bare(_title);
     if (_title.value != c.title) _title.value = c.title;
     final built = _text != null || _rows.isNotEmpty;
     if (built && c.checklist == _checklist && c.body == _body) return;
     _checklist = c.checklist;
+    _holder.style.setProperty('overflow', _checklist ? 'auto' : 'hidden');
     _holder.textContent = '';
     _text = null;
     _rows.clear();
@@ -138,8 +145,12 @@ class _BrowserPane extends FloatPane {
       ..value = c.body;
     _bare(t);
     _style(t, {
+      'display': 'block',
       'width': '100%',
       'height': '100%',
+      'box-sizing': 'border-box',
+      'scrollbar-width': 'thin',
+      'scrollbar-color': '${c.muted} transparent',
       'resize': 'none',
       'font-size': '15px',
       'line-height': '1.55',
