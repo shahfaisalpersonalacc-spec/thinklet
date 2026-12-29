@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thinklet/api.dart';
+import 'package:thinklet/float_window.dart';
 import 'package:thinklet/home_page.dart';
 import 'package:thinklet/main.dart';
 import 'package:thinklet/notify.dart';
@@ -389,7 +390,10 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), FakeBackend.code);
     await settle(tester);
-    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget); // signed in: Home
+    expect(
+      find.bySemanticsLabel(RegExp('^Your post')),
+      findsOneWidget,
+    ); // signed in: Home
     expect(server.accounts['new@example.com']!.verified, isTrue);
     expect(server.usernames['new_user'], 'new@example.com');
   });
@@ -845,7 +849,10 @@ void main() {
       find.bySemanticsLabel('sara mentioned you: Thanks @me_user for the tip'),
     );
     await settle(tester);
-    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget); // opened Home
+    expect(
+      find.bySemanticsLabel(RegExp('^Your post')),
+      findsOneWidget,
+    ); // opened Home
     expect(find.bySemanticsLabel('Notifications'), findsOneWidget); // no badge
   });
 
@@ -937,6 +944,70 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Edit note text'));
     await settle(tester);
     expect(find.text('CODE'), findsNothing); // raw text to edit
+  });
+
+  testWidgets('a note can float on top and come back with what was typed', (
+    tester,
+  ) async {
+    final window = _FakeFloatWindow();
+    final before = FloatWindow.instance;
+    FloatWindow.instance = window;
+    addTearDown(() => FloatWindow.instance = before);
+    await start(tester, signedIn: true);
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+    await tester.tap(find.text('New note'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Float on top'));
+    await settle(tester);
+    expect(window.floating, isTrue);
+    expect(find.text('+ Add tag'), findsNothing); // only title and text
+
+    await tester.enterText(find.byType(TextField).last, 'typed while floating');
+    await tester.tap(find.bySemanticsLabel('Back to app'));
+    await settle(tester);
+    expect(window.floating, isFalse);
+    expect(server.notes.single['body'], 'typed while floating');
+    expect(find.text('typed while floating'), findsOneWidget); // editor behind
+  });
+
+  testWidgets('a browser floating window saves even after the note closes', (
+    tester,
+  ) async {
+    final window = _FakeBrowserFloat();
+    final before = FloatWindow.instance;
+    FloatWindow.instance = window;
+    addTearDown(() => FloatWindow.instance = before);
+    await start(tester, signedIn: true);
+    await tester.tap(find.bySemanticsLabel('Notes'));
+    await settle(tester);
+    await tester.tap(find.text('New note'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Float on top'));
+    await settle(tester);
+
+    // The empty note is kept while it floats.
+    await tester.tap(find.bySemanticsLabel('Back to notes'));
+    await settle(tester);
+    expect(server.notes.length, 1);
+
+    window.onEdit!('From the float', 'typed in the little window');
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(server.notes.single['body'], 'typed in the little window');
+    expect(find.text('From the float'), findsOneWidget); // list updated
+
+    // Typing in the app is shown in the floating window.
+    await tester.tap(find.text('From the float'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'changed in the app');
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(window.shown?.body, 'changed in the app');
+
+    await tester.tap(find.bySemanticsLabel('Move to trash'));
+    await settle(tester);
+    expect(window.closed, isTrue);
   });
 
   testWidgets('an empty new note is thrown away on close', (tester) async {
@@ -1152,4 +1223,52 @@ Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+class _FakeFloatWindow extends FloatWindow {
+  bool floating = false;
+
+  @override
+  bool get supported => true;
+
+  @override
+  Future<void> enter() async => floating = true;
+
+  @override
+  Future<void> exit() async => floating = false;
+}
+
+class _FakeBrowserFloat extends FloatWindow implements FloatPane {
+  void Function(String title, String body)? onEdit;
+  FloatContent? shown;
+  bool closed = false;
+
+  @override
+  bool get supported => true;
+
+  @override
+  bool get ownPane => true;
+
+  @override
+  Future<void> enter() async {}
+
+  @override
+  Future<void> exit() async {}
+
+  @override
+  Future<FloatPane> openPane(
+    FloatContent content, {
+    required void Function(String title, String body) onEdit,
+    required VoidCallback onClosed,
+  }) async {
+    this.onEdit = onEdit;
+    shown = content;
+    return this;
+  }
+
+  @override
+  void show(FloatContent content) => shown = content;
+
+  @override
+  void close() => closed = true;
 }

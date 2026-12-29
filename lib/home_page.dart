@@ -13,6 +13,7 @@ import 'api.dart';
 import 'claude_service.dart';
 import 'diff.dart';
 import 'live_sync.dart';
+import 'notes/note_float.dart';
 import 'notify.dart';
 import 'home_feed.dart';
 import 'notes/note.dart' show ago;
@@ -278,6 +279,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    NoteFloat.close(); // signing out
     _holdTimer?.cancel();
     for (final t in _copyTimers.values) {
       t.cancel();

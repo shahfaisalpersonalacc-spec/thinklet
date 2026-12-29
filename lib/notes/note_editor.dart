@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../float_window.dart';
 import '../post_body.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -25,6 +26,8 @@ class NoteEditor extends StatefulWidget {
     required this.onToggleArchive,
     required this.onAuthExpired,
     required this.onToast,
+    this.onFloat,
+    this.floating = false,
     this.onReload,
     this.folders = const [],
     this.onNewFolder,
@@ -39,6 +42,12 @@ class NoteEditor extends StatefulWidget {
   final ValueChanged<Note> onToggleArchive;
   final VoidCallback onAuthExpired;
   final void Function(String text) onToast;
+
+  /// Show a Float button (the note as last saved is passed on).
+  final ValueChanged<Note>? onFloat;
+
+  /// The small always-on-top view: just the title and the text.
+  final bool floating;
 
   /// Fetch the latest version (changed on another device / tab).
   final Future<void> Function()? onReload;
@@ -252,6 +261,7 @@ class _NoteEditorState extends State<NoteEditor> {
     // The whole editor takes the note's colour, like its card in the list.
     final bg = _note.fillValue ?? TC.card;
     final web = !widget.fullScreen;
+    final floating = widget.floating;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
       decoration: BoxDecoration(
@@ -269,34 +279,38 @@ class _NoteEditorState extends State<NoteEditor> {
           ),
           Expanded(
             child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                web ? 24 : 20,
-                12,
-                web ? 24 : 20,
-                20,
-              ),
+              padding: floating
+                  ? const EdgeInsets.fromLTRB(16, 4, 16, 16)
+                  : EdgeInsets.fromLTRB(web ? 24 : 20, 12, web ? 24 : 20, 20),
               children: [
-                Align(alignment: Alignment.centerLeft, child: _folderMenu()),
-                const SizedBox(height: 14),
+                if (!floating) ...[
+                  Align(alignment: Alignment.centerLeft, child: _folderMenu()),
+                  const SizedBox(height: 14),
+                ],
                 TextField(
                   controller: _title,
                   onChanged: (v) => _change({'title': v}),
                   maxLength: 200,
-                  style: grotesk(size: web ? 32 : 28, spacing: -0.5),
+                  style: grotesk(
+                    size: floating ? 18 : (web ? 32 : 28),
+                    spacing: -0.5,
+                  ),
                   cursorColor: TC.ink,
                   decoration: InputDecoration.collapsed(
                     hintText: 'Title',
-                    hintStyle: grotesk(size: web ? 32 : 28, color: TC.muted),
+                    hintStyle: grotesk(
+                      size: floating ? 18 : (web ? 32 : 28),
+                      color: TC.muted,
+                    ),
                   ).copyWith(counterText: ''),
                 ),
-                const SizedBox(height: 14),
-                _tagsRow(),
-                const SizedBox(height: 14),
+                if (!floating) ...[const SizedBox(height: 14), _tagsRow()],
+                SizedBox(height: floating ? 10 : 14),
                 if (_note.checklist) _checklist() else _plainBody(web: web),
               ],
             ),
           ),
-          _footer(),
+          if (!floating) _footer(),
         ],
       ),
     );
@@ -491,76 +505,128 @@ class _NoteEditorState extends State<NoteEditor> {
       _Save.failed => "Couldn't save, retrying…",
     };
     final failed = _status == _Save.failed;
-    return Row(
-      children: [
-        _icon(
-          widget.fullScreen ? Icons.chevron_left_rounded : Icons.close_rounded,
-          widget.fullScreen ? 'Back to notes' : 'Close note',
-          _close,
-        ),
-        const SizedBox(width: 2),
-        Expanded(
-          child: Semantics(
-            liveRegion: true,
-            child: Row(
-              children: [
-                Icon(
-                  failed
-                      ? Icons.cloud_off_rounded
-                      : (_status == _Save.saving
-                            ? Icons.cloud_upload_outlined
-                            : Icons.cloud_done_outlined),
-                  size: 15,
-                  color: failed ? TC.roseD : TC.muted,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    status,
-                    overflow: TextOverflow.ellipsis,
-                    style: inter(
-                      size: 13,
-                      weight: FontWeight.w500,
-                      color: failed ? TC.roseD : TC.muted,
-                    ),
-                  ),
-                ),
-              ],
+    // Narrow editor: the buttons shrink to fit instead of overflowing.
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [
+          if (widget.floating)
+            _icon(Icons.open_in_full_rounded, 'Back to app', _close)
+          else
+            _icon(
+              widget.fullScreen
+                  ? Icons.chevron_left_rounded
+                  : Icons.close_rounded,
+              widget.fullScreen ? 'Back to notes' : 'Close note',
+              _close,
+            ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              // Narrow windows: the buttons leave no room for the status.
+              child: LayoutBuilder(
+                builder: (context, c) => c.maxWidth < 24
+                    ? const SizedBox.shrink()
+                    : Row(
+                        children: [
+                          Icon(
+                            failed
+                                ? Icons.cloud_off_rounded
+                                : (_status == _Save.saving
+                                      ? Icons.cloud_upload_outlined
+                                      : Icons.cloud_done_outlined),
+                            size: 15,
+                            color: failed ? TC.roseD : TC.muted,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              status,
+                              overflow: TextOverflow.ellipsis,
+                              style: inter(
+                                size: 13,
+                                weight: FontWeight.w500,
+                                color: failed ? TC.roseD : TC.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
             ),
           ),
-        ),
-        if (widget.onReload != null)
-          _icon(
-            Icons.refresh_rounded,
-            'Reload note',
-            _reloading ? () {} : _reload,
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth - 46),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onFloat != null)
+                    _icon(
+                      Icons.picture_in_picture_alt_rounded,
+                      'Float on top',
+                      () async {
+                        // A browser only opens the little window straight from the tap, so
+                        // don't wait for the save first there.
+                        if (FloatWindow.instance.ownPane) {
+                          widget.onFloat!(_note);
+                          await _flush();
+                        } else {
+                          await _flush();
+                          widget.onFloat!(_note);
+                        }
+                      },
+                    ),
+                  if (widget.onReload != null)
+                    _icon(
+                      Icons.refresh_rounded,
+                      'Reload note',
+                      _reloading ? () {} : _reload,
+                    ),
+                  if (!widget.floating) ...[
+                    _icon(
+                      _note.pinned
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                      _note.pinned ? 'Unpin' : 'Pin to top',
+                      () => _change({'pinned': !_note.pinned}, now: true),
+                      on: _note.pinned,
+                    ),
+                    _icon(
+                      Icons.checklist_rounded,
+                      _note.checklist
+                          ? 'Turn into plain text'
+                          : 'Turn into checklist',
+                      _toggleChecklist,
+                      on: _note.checklist,
+                    ),
+                    _icon(Icons.copy_rounded, 'Copy note', _copy),
+                    _icon(
+                      _note.archived
+                          ? Icons.unarchive_outlined
+                          : Icons.archive_outlined,
+                      _note.archived ? 'Unarchive' : 'Archive',
+                      () async {
+                        await _flush();
+                        widget.onToggleArchive(_note);
+                      },
+                    ),
+                    _icon(
+                      Icons.delete_outline_rounded,
+                      'Move to trash',
+                      () async {
+                        await _flush();
+                        widget.onTrash(_note);
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-        _icon(
-          _note.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-          _note.pinned ? 'Unpin' : 'Pin to top',
-          () => _change({'pinned': !_note.pinned}, now: true),
-          on: _note.pinned,
-        ),
-        _icon(
-          Icons.checklist_rounded,
-          _note.checklist ? 'Turn into plain text' : 'Turn into checklist',
-          _toggleChecklist,
-          on: _note.checklist,
-        ),
-        _icon(Icons.copy_rounded, 'Copy note', _copy),
-        _icon(
-          _note.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-          _note.archived ? 'Unarchive' : 'Archive',
-          () async {
-            await _flush();
-            widget.onToggleArchive(_note);
-          },
-        ),
-        _icon(Icons.delete_outline_rounded, 'Move to trash', () async {
-          await _flush();
-          widget.onTrash(_note);
-        }),
-      ],
+        ],
+      ),
     );
   }
 

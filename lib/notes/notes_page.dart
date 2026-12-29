@@ -9,7 +9,9 @@ import '../api.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'note.dart';
+import '../float_window.dart';
 import 'note_editor.dart';
+import 'note_float.dart';
 
 /// Asks for a folder name: a new folder, or renaming [current]. Owns its
 /// text controller so it lives as long as the dialog (incl. closing).
@@ -143,6 +145,14 @@ class NotesPageState extends State<NotesPage> {
     _load();
     _loadFolders();
     _loadLayout();
+    NoteFloat.listener = _onFloatSaved;
+  }
+
+  /// The floating window saved: show it in the list and the open note.
+  void _onFloatSaved(Note n) {
+    if (!mounted) return;
+    _onSaved(n);
+    if (_open?.id == n.id) setState(() => _editorRev++);
   }
 
   Future<void> _loadFolders() async {
@@ -171,6 +181,7 @@ class NotesPageState extends State<NotesPage> {
   void dispose() {
     _searchDebounce?.cancel();
     _liveDebounce?.cancel();
+    if (NoteFloat.listener == _onFloatSaved) NoteFloat.listener = null;
     _filterScroll.dispose();
     _search.dispose();
     super.dispose();
@@ -204,6 +215,7 @@ class NotesPageState extends State<NotesPage> {
       return;
     }
     if (!fresh.updatedAt.isAtSameMomentAs(open.updatedAt)) {
+      NoteFloat.changed(fresh);
       setState(() {
         _open = fresh;
         _editorRev++;
@@ -370,6 +382,54 @@ class NotesPageState extends State<NotesPage> {
   }
 
   /// The editor saved a change: keep the card in step.
+  /// Shows [note] alone in a small window that stays on top, until "Back to
+  /// app".
+  Future<void> _float(Note note) async {
+    final window = FloatWindow.instance;
+    if (window.ownPane) {
+      try {
+        await NoteFloat.open(note, widget.api, widget.onAuthExpired);
+      } catch (_) {
+        _toast("Couldn't open the floating window.");
+      }
+      return;
+    }
+    final navigator = Navigator.of(context, rootNavigator: true);
+    try {
+      await window.enter();
+    } catch (_) {
+      _toast("Couldn't float the window.");
+      return;
+    }
+    var expired = false;
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          body: NoteEditor(
+            note: note,
+            api: widget.api,
+            fullScreen: true,
+            floating: true,
+            onSaved: _onSaved,
+            onClose: (_) => navigator.pop(),
+            onTrash: (_) {},
+            onToggleArchive: (_) {},
+            onAuthExpired: () {
+              if (expired) return;
+              expired = true;
+              navigator.pop();
+            },
+            onToast: _toast,
+          ),
+        ),
+      ),
+    );
+    await window.exit();
+    if (!mounted) return;
+    if (expired) return widget.onAuthExpired();
+    setState(() => _editorRev++); // the editor behind shows what was typed
+  }
+
   void _onSaved(Note n) {
     if (!mounted) return;
     final before = _notes.where((x) => x.id == n.id).firstOrNull ?? _open;
@@ -390,7 +450,7 @@ class NotesPageState extends State<NotesPage> {
 
   Future<void> _closeEditor(Note n) async {
     setState(() => _open = null);
-    if (n.isEmpty && !n.trashed) {
+    if (n.isEmpty && !n.trashed && NoteFloat.noteId != n.id) {
       // An untouched new note isn't worth keeping.
       setState(() => _notes = _notes.where((x) => x.id != n.id).toList());
       await _guard(() async {
@@ -404,6 +464,7 @@ class NotesPageState extends State<NotesPage> {
   }
 
   Future<void> _trash(Note n) async {
+    NoteFloat.close(n.id);
     setState(() {
       _notes = _notes.where((x) => x.id != n.id).toList();
       if (_open?.id == n.id) _open = null;
@@ -494,7 +555,10 @@ class NotesPageState extends State<NotesPage> {
             note: _open!,
             api: widget.api,
             fullScreen: !widget.wide,
-            onSaved: _onSaved,
+            onSaved: (n) {
+              _onSaved(n);
+              NoteFloat.changed(n);
+            },
             onClose: _closeEditor,
             onTrash: _trash,
             onToggleArchive: _toggleArchive,
@@ -503,6 +567,7 @@ class NotesPageState extends State<NotesPage> {
             onReload: _reload,
             folders: _folders,
             onNewFolder: () => _newFolder(open: false),
+            onFloat: FloatWindow.instance.supported ? _float : null,
           );
 
     if (widget.wide) {
