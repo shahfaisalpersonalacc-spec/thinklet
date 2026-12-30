@@ -814,9 +814,7 @@ class HomeFeedState extends State<HomeFeed> {
                   ),
                   _action(
                     _copied == p.id ? 'Copied' : 'Copy',
-                    _copied == p.id
-                        ? Icons.check_rounded
-                        : Icons.copy_rounded,
+                    _copied == p.id ? Icons.check_rounded : Icons.copy_rounded,
                     () => _copy(p),
                     semantics: 'Copy post by ${p.author}',
                   ),
