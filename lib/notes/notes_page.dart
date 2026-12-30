@@ -90,6 +90,7 @@ class NotesPage extends StatefulWidget {
     required this.wide,
     required this.onAuthExpired,
     this.onEditingChanged,
+    this.bottomInset = 0,
   });
 
   final ApiClient api;
@@ -98,6 +99,9 @@ class NotesPage extends StatefulWidget {
 
   /// Phone: a note opened or closed (the editor then fills the screen).
   final ValueChanged<bool>? onEditingChanged;
+
+  /// Phone: height of the floating tab bar the notes scroll behind.
+  final double bottomInset;
 
   @override
   State<NotesPage> createState() => NotesPageState();
@@ -705,7 +709,11 @@ class NotesPageState extends State<NotesPage> {
     return Stack(
       children: [
         Positioned.fill(child: list),
-        Positioned(right: 0, bottom: 12, child: _newNoteButton()),
+        Positioned(
+          right: 0,
+          bottom: 12 + widget.bottomInset,
+          child: _newNoteButton(),
+        ),
       ],
     );
   }
@@ -1008,12 +1016,15 @@ class NotesPageState extends State<NotesPage> {
   );
 
   Widget _results() {
-    if (_loading && _notes.isEmpty) {
-      return const Center(child: Loader());
-    }
+    // Centred in the part above the tab bar.
+    Widget centered(Widget child) => Padding(
+      padding: EdgeInsets.only(bottom: widget.bottomInset),
+      child: Center(child: child),
+    );
+    if (_loading && _notes.isEmpty) return centered(const Loader());
     if (_error != null) {
-      return Center(
-        child: Column(
+      return centered(
+        Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
@@ -1043,8 +1054,8 @@ class NotesPageState extends State<NotesPage> {
               : 'No notes yet. Create one, or save a correction or '
                     'translation from Write.',
       };
-      return Center(
-        child: Padding(
+      return centered(
+        Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
             text,
@@ -1055,7 +1066,7 @@ class NotesPageState extends State<NotesPage> {
       );
     }
     // Room under the last card for the floating New note button.
-    final bottom = widget.wide ? 16.0 : 84.0;
+    final bottom = (widget.wide ? 16.0 : 84.0) + widget.bottomInset;
     if (_grid) {
       Widget column(int start, int columns) => Column(
         children: [
