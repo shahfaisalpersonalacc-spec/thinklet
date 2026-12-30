@@ -326,6 +326,142 @@ class _PulseDotState extends State<PulseDot>
   }
 }
 
+/// Three dots that rise in a wave: the loader for lists and pages.
+class Loader extends StatefulWidget {
+  const Loader({super.key});
+  @override
+  State<Loader> createState() => _LoaderState();
+}
+
+class _LoaderState extends State<Loader> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading',
+    child: SizedBox(
+      width: 44,
+      height: 20,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, _) => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [for (var i = 0; i < 3; i++) _dot(i)],
+        ),
+      ),
+    ),
+  );
+
+  Widget _dot(int i) {
+    // Each dot is a little behind the one before it.
+    final t = (_c.value - i * 0.16) % 1;
+    final k = t < 0.5 ? math.sin(t * 2 * math.pi) : 0.0;
+    return Transform.translate(
+      offset: Offset(0, -6 * k),
+      child: Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: TC.berry.withValues(alpha: 0.4 + 0.6 * k),
+        ),
+      ),
+    );
+  }
+}
+
+/// Placeholder cards, with a light sweeping across, while posts load.
+class SkeletonCards extends StatefulWidget {
+  const SkeletonCards({super.key, this.count = 3});
+  final int count;
+  @override
+  State<SkeletonCards> createState() => _SkeletonCardsState();
+}
+
+class _SkeletonCardsState extends State<SkeletonCards>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading',
+    child: AnimatedBuilder(
+      animation: _c,
+      builder: (_, child) => ShaderMask(
+        blendMode: BlendMode.srcATop,
+        shaderCallback: (bounds) {
+          final x = -2 + 4 * _c.value;
+          return LinearGradient(
+            begin: Alignment(x - 1, -0.3),
+            end: Alignment(x + 1, 0.3),
+            colors: [TC.track, TC.line, TC.track],
+          ).createShader(bounds);
+        },
+        child: child,
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < widget.count; i++)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                border: Border.all(color: TC.line),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _bar(34, 34, round: true),
+                      const SizedBox(width: 10),
+                      _bar(120, 12),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  _bar(double.infinity, 12),
+                  const SizedBox(height: 10),
+                  FractionallySizedBox(
+                    widthFactor: i.isEven ? 0.7 : 0.45,
+                    child: _bar(double.infinity, 12),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _bar(double width, double height, {bool round = false}) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: TC.track,
+      borderRadius: BorderRadius.circular(round ? height : 6),
+    ),
+  );
+}
+
 /// Glowing line that sweeps down the input while Claude is working.
 class ScanLine extends StatefulWidget {
   const ScanLine({super.key, required this.top, required this.travel});

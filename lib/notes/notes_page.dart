@@ -1011,7 +1011,7 @@ class NotesPageState extends State<NotesPage> {
 
   Widget _results() {
     if (_loading && _notes.isEmpty) {
-      return const Center(child: PulseDot());
+      return const Center(child: Loader());
     }
     if (_error != null) {
       return Center(

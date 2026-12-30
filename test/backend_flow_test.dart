@@ -1046,7 +1046,7 @@ void main() {
       600,
       scrollable: find
           .descendant(
-            of: find.byType(ListView),
+            of: find.byType(CustomScrollView),
             matching: find.byType(Scrollable),
           )
           .first,
@@ -1058,7 +1058,7 @@ void main() {
       300,
       scrollable: find
           .descendant(
-            of: find.byType(ListView),
+            of: find.byType(CustomScrollView),
             matching: find.byType(Scrollable),
           )
           .first,
@@ -1191,6 +1191,8 @@ void main() {
   ) async {
     await start(tester, signedIn: true);
     for (final (id, author, body) in [
+      // Listed newest last: these fill the screen below the two.
+      for (var i = 3; i < 12; i++) ('p$i', 'zed', 'Filler $i'),
       ('p1', 'sara', 'Use curl for that'),
       ('p2', 'omar', 'Lunch at noon'),
     ]) {
@@ -1209,10 +1211,12 @@ void main() {
 
     // The search box stays at the top while the posts scroll.
     final top = tester.getTopLeft(searchBox()).dy;
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
     await settle(tester);
-    expect(tester.getTopLeft(searchBox()).dy, top);
-    await tester.drag(find.byType(ListView), const Offset(0, 600));
+    // The title has scrolled away and the search has moved up into its place.
+    expect(tester.getTopLeft(searchBox()).dy, lessThan(top));
+    expect(tester.getTopLeft(searchBox()).dy, greaterThan(0));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
     await settle(tester);
 
     await tester.enterText(searchBox(), 'CURL');

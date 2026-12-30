@@ -416,79 +416,82 @@ class HomeFeedState extends State<HomeFeed> {
 
   @override
   Widget build(BuildContext context) {
-    // The title and search stay put; the posts scroll under them.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          header: true,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text('Home', style: grotesk(size: 26, spacing: -0.8)),
-          ),
-        ),
-        _searchBox(),
-        const SizedBox(height: 10),
-        Expanded(child: _wall()),
-      ],
-    );
-  }
-
-  Widget _wall() {
     return RefreshIndicator(
       color: TC.berry,
       onRefresh: _load,
       // No scrollbar on the wall (scrolling still works).
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: ListView(
+        child: CustomScrollView(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            // While searching, only the results show.
-            if (_query.isEmpty) Rise(child: _composer()),
-            SizedBox(height: _query.isEmpty ? 18 : 8),
-            if (_loading)
-              const Padding(
-                padding: EdgeInsets.all(40),
-                child: Center(child: PulseDot()),
-              )
-            else if (_error != null && _posts.isEmpty)
-              _message(_error!, color: TC.roseD, retry: true)
-            else if (_posts.isEmpty)
-              _message(
-                _query.isEmpty
-                    ? 'No posts yet. Be the first to share something.'
-                    : 'No posts match "$_query".',
-              )
-            else ...[
-              for (final (i, p) in _posts.indexed)
-                Padding(
-                  key: ValueKey(p.id),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Semantics(
+                header: true,
+                child: Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Rise(
-                    delay: Duration(milliseconds: 30 * (i < 6 ? i : 6)),
-                    child: _postCard(p),
-                  ),
+                  child: Text('Home', style: grotesk(size: 26, spacing: -0.8)),
                 ),
-              if (_more || _loadingMore)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Center(child: PulseDot()),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Text(
-                    _query.isEmpty
-                        ? 'That\'s everything from the last 30 days.'
-                        : 'No more matches in the last 30 days.',
-                    textAlign: TextAlign.center,
-                    style: inter(size: 13, color: TC.muted),
-                  ),
+              ),
+            ),
+            // The title scrolls away; only the search stays at the top.
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: TC.bg,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _searchBox(),
                 ),
-            ],
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 24),
+              sliver: SliverList.list(
+                children: [
+                  // While searching, only the results show.
+                  if (_query.isEmpty) Rise(child: _composer()),
+                  SizedBox(height: _query.isEmpty ? 18 : 8),
+                  if (_loading)
+                    const SkeletonCards()
+                  else if (_error != null && _posts.isEmpty)
+                    _message(_error!, color: TC.roseD, retry: true)
+                  else if (_posts.isEmpty)
+                    _message(
+                      _query.isEmpty
+                          ? 'No posts yet. Be the first to share something.'
+                          : 'No posts match "$_query".',
+                    )
+                  else ...[
+                    for (final (i, p) in _posts.indexed)
+                      Padding(
+                        key: ValueKey(p.id),
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Rise(
+                          delay: Duration(milliseconds: 30 * (i < 6 ? i : 6)),
+                          child: _postCard(p),
+                        ),
+                      ),
+                    if (_more || _loadingMore)
+                      const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Center(child: Loader()),
+                      )
+                    else
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          _query.isEmpty
+                              ? 'That\'s everything from the last 30 days.'
+                              : 'No more matches in the last 30 days.',
+                          textAlign: TextAlign.center,
+                          style: inter(size: 13, color: TC.muted),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),
