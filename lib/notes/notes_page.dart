@@ -644,21 +644,24 @@ class NotesPageState extends State<NotesPage> {
     final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // The design's page title, with the view and sort buttons beside it.
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text('Notes', style: grotesk(size: 26, spacing: -0.8)),
+        // Wide: the page title with the view and sort buttons. Phones have
+        // the title in the header and the buttons beside the search.
+        if (widget.wide) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text('Notes', style: grotesk(size: 26, spacing: -0.8)),
+                ),
               ),
-            ),
-            _layoutButton(),
-            const SizedBox(width: 4),
-            _sortMenu(),
-          ],
-        ),
-        const SizedBox(height: 10),
+              _layoutButton(),
+              const SizedBox(width: 4),
+              _sortMenu(),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
         Row(
           children: [
             Expanded(child: _searchBox()),
@@ -668,6 +671,7 @@ class NotesPageState extends State<NotesPage> {
               Icons.create_new_folder_outlined,
               _newFolder,
             ),
+            if (!widget.wide) ...[_layoutButton(), _sortMenu()],
             // Wide: New note sits beside the search; phones get a floating one.
             if (_view != 'trash' && widget.wide) ...[
               const SizedBox(width: 8),
@@ -675,9 +679,9 @@ class NotesPageState extends State<NotesPage> {
             ],
           ],
         ),
-        const SizedBox(height: 14),
+        SizedBox(height: widget.wide ? 14 : 4),
         _filters(),
-        const SizedBox(height: 14),
+        SizedBox(height: widget.wide ? 14 : 10),
         if (_folderById(_folder) case final f?) ...[
           _folderHeader(f),
           const SizedBox(height: 12),
@@ -719,8 +723,8 @@ class NotesPageState extends State<NotesPage> {
   }
 
   Widget _searchBox() => Container(
-    height: 48,
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    height: widget.wide ? 48 : 44,
+    padding: const EdgeInsets.symmetric(horizontal: 14),
     decoration: BoxDecoration(
       color: TC.card,
       borderRadius: BorderRadius.circular(14),

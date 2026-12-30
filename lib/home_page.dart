@@ -1030,7 +1030,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   /// to the buttons (header, mode switch, card chrome, buttons and the
   /// Write/Notes switch take the rest). Smaller with the keyboard open.
   double _phoneTextHeight(BoxConstraints c) {
-    var chrome = 404.0;
+    var chrome = 370.0;
     if (_mode == Mode.translate) chrome += 140; // language chips + tip
     if (_hasResult) chrome += 60; // the "Your text | result" tabs
     if (widget.api == null || _keyboardOpen) chrome -= 84; // no bottom switch
@@ -1065,18 +1065,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       : Padding(
                           padding: editing
                               ? EdgeInsets.zero
-                              : const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                              : const EdgeInsets.fromLTRB(14, 8, 14, 0),
                           child: _phoneColumn(
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 if (!editing) ...[
                                   _mobileHeader(),
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: 8),
                                 ],
                                 Expanded(
                                   child: _tab == AppTab.home
-                                      ? _homeFeed()
+                                      ? _homeFeed(title: false)
                                       : _notesPage(wide: false),
                                 ),
                               ],
@@ -1088,7 +1088,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 // when it is open.
                 if (_tab == AppTab.write)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                     child: _phoneColumn(
                       Rise(
                         delay: const Duration(milliseconds: 200),
@@ -1098,7 +1098,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   ),
                 if (nav)
                   Container(
-                    margin: const EdgeInsets.only(top: 12),
+                    margin: const EdgeInsets.only(top: 6),
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
                     decoration: BoxDecoration(
                       border: Border(top: BorderSide(color: TC.line)),
@@ -1216,15 +1216,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _mobileScroll(BoxConstraints c) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
       child: _phoneColumn(
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Rise(child: _mobileHeader()),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
             Rise(delay: const Duration(milliseconds: 60), child: _modeBlock()),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             AnimatedSize(
               duration: const Duration(milliseconds: 250),
               curve: easeOutSoft,
@@ -1365,8 +1365,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _homeFeed() => HomeFeed(
+  Widget _homeFeed({bool title = true}) => HomeFeed(
     key: _homeKey,
+    showTitle: title,
     api: widget.api!,
     onAuthExpired: _signOut,
     onSavedToNotes: () => _notesKey.currentState?.refresh(),
@@ -2196,7 +2197,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       Expanded(
         child: Align(
           alignment: Alignment.centerLeft,
-          child: FittedBox(fit: BoxFit.scaleDown, child: const Brand()),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            // The page's name sits here, so the page needs no title row.
+            child: Semantics(
+              header: true,
+              child: Brand(
+                title: !_signedIn
+                    ? null
+                    : switch (_tab) {
+                        AppTab.home => 'Home',
+                        AppTab.write => 'Write',
+                        AppTab.notes => 'Notes',
+                      },
+              ),
+            ),
+          ),
         ),
       ),
       if (!_signedIn) const ThemeToggle(),

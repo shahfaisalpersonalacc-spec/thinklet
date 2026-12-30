@@ -238,8 +238,11 @@ class _LogoPainter extends CustomPainter {
 
 /// Brand: logo + "Thinklet".
 class Brand extends StatelessWidget {
-  const Brand({super.key, this.web = false});
+  const Brand({super.key, this.web = false, this.title});
   final bool web;
+
+  /// Phones: the page's name, beside the logo, instead of the app's.
+  final String? title;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -247,7 +250,10 @@ class Brand extends StatelessWidget {
     children: [
       ThinkletLogo(size: web ? 26 : 24),
       const SizedBox(width: 8),
-      Text('Thinklet', style: grotesk(size: web ? 22 : 20, spacing: -0.5)),
+      Text(
+        title ?? 'Thinklet',
+        style: grotesk(size: web ? 22 : 20, spacing: -0.5),
+      ),
     ],
   );
 }

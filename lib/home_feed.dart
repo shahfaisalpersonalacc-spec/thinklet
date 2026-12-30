@@ -21,6 +21,7 @@ class HomeFeed extends StatefulWidget {
     required this.api,
     required this.onAuthExpired,
     this.onSavedToNotes,
+    this.showTitle = true,
   });
 
   final ApiClient api;
@@ -28,6 +29,9 @@ class HomeFeed extends StatefulWidget {
 
   /// A post was saved as a note (so the Notes tab can refresh).
   final VoidCallback? onSavedToNotes;
+
+  /// Off on phones, where the header already says Home.
+  final bool showTitle;
 
   @override
   State<HomeFeed> createState() => HomeFeedState();
@@ -426,15 +430,19 @@ class HomeFeedState extends State<HomeFeed> {
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverToBoxAdapter(
-              child: Semantics(
-                header: true,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text('Home', style: grotesk(size: 26, spacing: -0.8)),
+            if (widget.showTitle)
+              SliverToBoxAdapter(
+                child: Semantics(
+                  header: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      'Home',
+                      style: grotesk(size: 26, spacing: -0.8),
+                    ),
+                  ),
                 ),
               ),
-            ),
             // The title scrolls away; only the search stays at the top.
             PinnedHeaderSliver(
               child: ColoredBox(

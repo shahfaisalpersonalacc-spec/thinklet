@@ -568,6 +568,8 @@ void main() {
           )
           .first,
     );
+    await tester.ensureVisible(find.text('Trash'));
+    await settle(tester);
     await tester.tap(find.text('Trash'));
     await settle(tester);
     expect(find.text('Restore'), findsOneWidget);
@@ -1213,8 +1215,8 @@ void main() {
     final top = tester.getTopLeft(searchBox()).dy;
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
     await settle(tester);
-    // The title has scrolled away and the search has moved up into its place.
-    expect(tester.getTopLeft(searchBox()).dy, lessThan(top));
+    // Phones have no title row, so the search is already at the top.
+    expect(tester.getTopLeft(searchBox()).dy, lessThanOrEqualTo(top));
     expect(tester.getTopLeft(searchBox()).dy, greaterThan(0));
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
     await settle(tester);
