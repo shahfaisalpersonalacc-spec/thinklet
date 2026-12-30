@@ -1147,7 +1147,7 @@ class NotesPageState extends State<NotesPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: inter(
-                  size: 16,
+                  size: 14,
                   weight: FontWeight.w800,
                   color: n.title.isEmpty ? TC.muted : TC.ink,
                 ),
@@ -1164,15 +1164,15 @@ class NotesPageState extends State<NotesPage> {
               child: Row(
                 children: [
                   Container(
-                    width: 16,
-                    height: 16,
+                    width: 14,
+                    height: 14,
                     decoration: BoxDecoration(
                       color: i.done ? TC.ink : Colors.transparent,
                       borderRadius: BorderRadius.circular(5),
                       border: Border.all(color: TC.ink),
                     ),
                     child: i.done
-                        ? Icon(Icons.check_rounded, size: 12, color: TC.bg)
+                        ? Icon(Icons.check_rounded, size: 10, color: TC.bg)
                         : null,
                   ),
                   const SizedBox(width: 8),
@@ -1184,7 +1184,7 @@ class NotesPageState extends State<NotesPage> {
                       // Plain text too, so finders and screen readers get
                       // "☑ milk" / "☐ milk".
                       semanticsLabel: '${i.done ? '☑' : '☐'} ${i.text}',
-                      style: inter(size: 14, color: i.done ? TC.muted : TC.ink)
+                      style: inter(size: 12, color: i.done ? TC.muted : TC.ink)
                           .copyWith(
                             decoration: i.done
                                 ? TextDecoration.lineThrough
@@ -1202,7 +1202,7 @@ class NotesPageState extends State<NotesPage> {
             n.body.replaceAll(RegExp(r'^```.*\n?', multiLine: true), ''),
             maxLines: grid ? 8 : 2,
             overflow: TextOverflow.ellipsis,
-            style: inter(size: 14, height: 1.5),
+            style: inter(size: 12, height: 1.5),
           ),
         ],
         const SizedBox(height: 8),
@@ -1227,7 +1227,7 @@ class NotesPageState extends State<NotesPage> {
             _meta(n),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: inter(size: 12, color: TC.muted),
+            style: inter(size: 11, color: TC.muted),
           ),
         ] else
           // Tags on the left, date pinned to the right edge (both shrink to
@@ -1256,7 +1256,7 @@ class NotesPageState extends State<NotesPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
-                  style: inter(size: 12, color: TC.muted),
+                  style: inter(size: 11, color: TC.muted),
                 ),
               ),
             ],
