@@ -416,6 +416,25 @@ class HomeFeedState extends State<HomeFeed> {
 
   @override
   Widget build(BuildContext context) {
+    // The title and search stay put; the posts scroll under them.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text('Home', style: grotesk(size: 26, spacing: -0.8)),
+          ),
+        ),
+        _searchBox(),
+        const SizedBox(height: 10),
+        Expanded(child: _wall()),
+      ],
+    );
+  }
+
+  Widget _wall() {
     return RefreshIndicator(
       color: TC.berry,
       onRefresh: _load,
@@ -427,15 +446,6 @@ class HomeFeedState extends State<HomeFeed> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.only(bottom: 24),
           children: [
-            Semantics(
-              header: true,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text('Home', style: grotesk(size: 26, spacing: -0.8)),
-              ),
-            ),
-            _searchBox(),
-            const SizedBox(height: 10),
             // While searching, only the results show.
             if (_query.isEmpty) Rise(child: _composer()),
             SizedBox(height: _query.isEmpty ? 18 : 8),

@@ -1044,14 +1044,24 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Post number 0'),
       600,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await settle(tester);
     expect(find.text('Post number 0'), findsOneWidget); // from page two
     await tester.scrollUntilVisible(
       find.text("That's everything from the last 30 days."),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
   });
 
@@ -1196,6 +1206,14 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Home'));
     await settle(tester);
     expect(find.text('Lunch at noon'), findsOneWidget);
+
+    // The search box stays at the top while the posts scroll.
+    final top = tester.getTopLeft(searchBox()).dy;
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await settle(tester);
+    expect(tester.getTopLeft(searchBox()).dy, top);
+    await tester.drag(find.byType(ListView), const Offset(0, 600));
+    await settle(tester);
 
     await tester.enterText(searchBox(), 'CURL');
     await tester.pump(const Duration(milliseconds: 400));
