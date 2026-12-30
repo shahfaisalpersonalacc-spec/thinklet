@@ -1364,11 +1364,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1800),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(24, 20, 24, fit ? 24 : 56),
+          padding: EdgeInsets.fromLTRB(24, 12, 24, fit ? 16 : 56),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(height: compact ? 4 : 8),
               if (!compact) ...[
                 Row(
                   children: [
@@ -1407,7 +1406,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1800),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1438,7 +1437,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1800),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [Expanded(child: _notesPage(wide: true))],
@@ -2376,22 +2375,19 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   );
 
   /// The design's web header: a floating rounded bar.
-  Widget _webBar() => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1800),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-        child: Rise(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: BoxDecoration(
-              color: TC.card,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: TC.edge),
-              boxShadow: TC.shadow,
-            ),
-            child: _webHeader(),
-          ),
+  /// Flush with the top of the window, edge to edge; only its contents keep
+  /// the page's width and side margins.
+  Widget _webBar() => Container(
+    decoration: BoxDecoration(
+      color: TC.card,
+      border: Border(bottom: BorderSide(color: TC.line)),
+    ),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1800),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          child: Rise(child: _webHeader()),
         ),
       ),
     ),
