@@ -449,7 +449,18 @@ class _LoginPageState extends State<LoginPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Center(child: ThinkletLogo(size: 72)),
+                          Center(
+                            child:
+                                _step == _Step.signIn &&
+                                    MediaQuery.sizeOf(context).height >= 700
+                                ? Globe(
+                                    size:
+                                        (MediaQuery.sizeOf(context).height *
+                                                0.29)
+                                            .clamp(170.0, 270.0),
+                                  )
+                                : const ThinkletLogo(size: 72),
+                          ),
                           const SizedBox(height: 14),
                           Semantics(
                             header: true,

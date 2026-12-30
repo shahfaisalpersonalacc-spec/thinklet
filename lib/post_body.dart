@@ -94,12 +94,18 @@ TextSpan withMentions(String text) {
 
 /// Monospace style for code.
 TextStyle mono({double size = 13, Color? color}) => TextStyle(
-  fontFamily: 'RobotoMono',
-  fontFamilyFallback: const ['monospace'],
+  fontFamily: 'DMMono',
+  fontFamilyFallback: const ['RobotoMono', 'monospace'],
   fontSize: size,
   height: 1.55,
   color: color ?? TC.ink,
 );
+
+const _codeBg = Color(0xFF1B1C30);
+const _codeBar = Color(0xFF272A4A);
+const _codeInk = Color(0xFFF2F3FF);
+const _codeMuted = Color(0xFFB9BDDD);
+const _lights = [Color(0xFFFF7EB0), Color(0xFFFFCE3A), Color(0xFF2ED69A)];
 
 /// A post's text and code blocks. Long posts show the first [collapsedLines]
 /// lines with "Show more".
@@ -198,26 +204,35 @@ class _CodeBlockState extends State<CodeBlock> {
   @override
   Widget build(BuildContext context) {
     final label = widget.lang.isNotEmpty
-        ? widget.lang.toUpperCase()
+        ? widget.lang.toLowerCase()
         : (widget.code.trimLeft().toLowerCase().startsWith('curl ')
-              ? 'CURL'
-              : 'CODE');
+              ? 'curl'
+              : 'code');
     return Container(
       decoration: BoxDecoration(
-        color: TC.track,
+        color: _codeBg,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: TC.line),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 12, right: 2),
+          Container(
+            color: _codeBar,
+            padding: const EdgeInsets.only(left: 14, right: 2),
             child: Row(
               children: [
-                Icon(Icons.code_rounded, size: 15, color: TC.muted),
+                for (final c in _lights)
+                  Container(
+                    width: 9,
+                    height: 9,
+                    margin: const EdgeInsets.only(right: 6),
+                    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                  ),
                 const SizedBox(width: 6),
-                Expanded(child: Text(label, style: capsLabel())),
+                Expanded(
+                  child: Text(label, style: mono(size: 12, color: _codeMuted)),
+                ),
                 Pressable(
                   onTap: _copy,
                   label: _copied ? 'Copied' : 'Copy code',
@@ -236,15 +251,15 @@ class _CodeBlockState extends State<CodeBlock> {
                                   ? Icons.check_rounded
                                   : Icons.copy_rounded,
                               size: 14,
-                              color: TC.berryD,
+                              color: _codeInk,
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              _copied ? 'Copied' : 'Copy',
+                              _copied ? 'Copied' : 'Copy code',
                               style: inter(
                                 size: 12,
                                 weight: FontWeight.w800,
-                                color: TC.berryD,
+                                color: _codeInk,
                               ),
                             ),
                           ],
@@ -256,14 +271,14 @@ class _CodeBlockState extends State<CodeBlock> {
               ],
             ),
           ),
-          Divider(height: 1, thickness: 1.5, color: TC.line),
+          Divider(height: 1, thickness: 1.5, color: _codeBar),
           Scrollbar(
             controller: _scroll,
             child: SingleChildScrollView(
               controller: _scroll,
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: SelectableText(widget.code, style: mono()),
+              child: SelectableText(widget.code, style: mono(color: _codeInk)),
             ),
           ),
         ],

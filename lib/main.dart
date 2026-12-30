@@ -63,7 +63,7 @@ class _ThinkletAppState extends State<ThinkletApp> {
         useMaterial3: true,
         brightness: brightness,
         scaffoldBackgroundColor: TC.bg,
-        fontFamily: 'Geist',
+        fontFamily: 'Inter',
         fontFamilyFallback: const ['Nunito', 'NotoSansDevanagari'],
         colorScheme: ColorScheme.fromSeed(
           seedColor: TC.berry,

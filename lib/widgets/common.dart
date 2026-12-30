@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import '../theme.dart';
 
@@ -202,15 +203,14 @@ class _LogoPainter extends CustomPainter {
   const _LogoPainter(this.dark);
   final bool dark;
 
-  static const _ink = Color(0xFF14161A);
-  static const _yellow = Color(0xFFFFDD4A);
+  static const _indigo = Color(0xFF4F46E5);
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 64);
     canvas.drawRRect(
       RRect.fromLTRBR(6, 7, 58, 47, const Radius.circular(13)),
-      Paint()..color = dark ? _yellow : _ink,
+      Paint()..color = _indigo,
     );
     canvas.drawPath(
       Path()
@@ -218,17 +218,13 @@ class _LogoPainter extends CustomPainter {
         ..lineTo(29, 34)
         ..lineTo(44, 17),
       Paint()
-        ..color = dark ? const Color(0xFF0F1114) : _yellow
+        ..color = const Color(0xFFFFFFFF)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6.5
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawCircle(
-      const Offset(14, 56),
-      5,
-      Paint()..color = dark ? _yellow : _ink,
-    );
+    canvas.drawCircle(const Offset(14, 56), 5, Paint()..color = _indigo);
   }
 
   @override
@@ -767,10 +763,10 @@ class PillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (bg, fg, line) = switch (style) {
-      PillStyle.primary => (TC.berry, TC.onBerry, null),
-      PillStyle.ink => (TC.ink, TC.bg, null),
+      PillStyle.primary => (TC.fill, TC.onBerry, null),
+      PillStyle.ink => (TC.fill, TC.onBerry, null),
       PillStyle.tint => (TC.berryT, TC.berryD, null),
-      PillStyle.outline => (TC.card, TC.ink, TC.line),
+      PillStyle.outline => (TC.card, TC.ink, TC.edge),
       PillStyle.plain => (TC.card, TC.ink, null),
     };
     return Opacity(
@@ -778,14 +774,14 @@ class PillButton extends StatelessWidget {
       child: Pressable(
         onTap: enabled ? onTap : null,
         label: semanticsLabel ?? label,
-        radius: 12,
+        radius: 14,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           height: height,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: line == null ? null : Border.all(color: line),
           ),
           // Shrinks to its label when free (the floating New note button);
@@ -842,7 +838,7 @@ class CopyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = plain ? TC.card : TC.berry;
+    final bg = plain ? TC.card : TC.fill;
     final fg = plain ? TC.ink : TC.onBerry;
     return Opacity(
       opacity: enabled ? 1 : .45,
@@ -856,8 +852,8 @@ class CopyButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(12),
-            border: plain ? Border.all(color: TC.line) : null,
+            borderRadius: BorderRadius.circular(14),
+            border: plain ? Border.all(color: TC.edge) : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -931,7 +927,7 @@ class RoundIconButton extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       label: label,
-      radius: 10,
+      radius: 14,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -939,9 +935,9 @@ class RoundIconButton extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               color: filled ? TC.card : Colors.transparent,
-              border: border ? Border.all(color: TC.line) : null,
+              border: border ? Border.all(color: TC.edge) : null,
             ),
             child: Icon(icon, size: 21, color: color ?? TC.ink),
           ),
@@ -988,6 +984,8 @@ class ThemeToggle extends StatelessWidget {
     return Tooltip(
       message: dark ? 'Switch to light mode' : 'Switch to dark mode',
       child: RoundIconButton(
+        filled: true,
+        border: true,
         icon: dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
         label: dark ? 'Switch to light mode' : 'Switch to dark mode',
         onTap: AppTheme.toggle,
@@ -1002,7 +1000,7 @@ class PanelCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.radius = 16,
+    this.radius = 20,
     this.color,
     this.borderColor,
   });
@@ -1022,9 +1020,359 @@ class PanelCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         border: borderColor == Colors.transparent
             ? null
-            : Border.all(color: borderColor ?? TC.line),
+            : Border.all(color: borderColor ?? TC.edge),
+        boxShadow: TC.shadow,
       ),
       child: child,
     );
   }
+}
+
+/// The design's 3D globe: a turning wire sphere with two orbits and four
+/// letter tiles. All proportions and timings come from the design file.
+class Globe extends StatefulWidget {
+  const Globe({
+    super.key,
+    this.size = 104,
+    this.busy = false,
+    this.done = false,
+  });
+  final double size;
+
+  /// Spins faster (while a line is being checked).
+  final bool busy;
+
+  /// A green tick at the corner.
+  final bool done;
+
+  @override
+  State<Globe> createState() => _GlobeState();
+}
+
+class _GlobeState extends State<Globe> with SingleTickerProviderStateMixin {
+  final _clock = ValueNotifier<_GlobeTime>((seconds: 0, turn: 0));
+  late final Ticker _ticker;
+  var _last = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((elapsed) {
+      final dt = (elapsed - _last).inMicroseconds / 1e6;
+      _last = elapsed;
+      _clock.value = (
+        seconds: _clock.value.seconds + dt,
+        // One turn takes 18 s, or 2.4 s while busy.
+        turn: _clock.value.turn + dt / (widget.busy ? 2.4 : 18),
+      );
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Still for people who ask the system for less motion.
+    final still = MediaQuery.disableAnimationsOf(context);
+    if (still && _ticker.isActive) _ticker.stop();
+    if (!still && !_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _GlobePainter(_clock, AppTheme.dark.value),
+              ),
+            ),
+          ),
+          if (widget.done)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Pop(
+                child: Container(
+                  width: widget.size * 0.26,
+                  height: widget.size * 0.26,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF16A36A),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.check_rounded,
+                    size: widget.size * 0.18,
+                    color: const Color(0xFFFFFFFF),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+typedef _GlobeTime = ({double seconds, double turn});
+
+/// A point in the globe's own space: x right, y down, z towards the viewer
+/// (the same axes as CSS 3D).
+typedef _P3 = ({double x, double y, double z});
+
+_P3 _rx(_P3 p, double a) => (
+  x: p.x,
+  y: p.y * math.cos(a) - p.z * math.sin(a),
+  z: p.y * math.sin(a) + p.z * math.cos(a),
+);
+_P3 _ry(_P3 p, double a) => (
+  x: p.x * math.cos(a) + p.z * math.sin(a),
+  y: p.y,
+  z: -p.x * math.sin(a) + p.z * math.cos(a),
+);
+_P3 _rz(_P3 p, double a) => (
+  x: p.x * math.cos(a) - p.y * math.sin(a),
+  y: p.x * math.sin(a) + p.y * math.cos(a),
+  z: p.z,
+);
+
+class _GlobePainter extends CustomPainter {
+  _GlobePainter(this.clock, this.dark) : super(repaint: clock);
+  final ValueNotifier<_GlobeTime> clock;
+  final bool dark;
+
+  static const _deg = math.pi / 180;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final centre = Offset(s / 2, s / 2);
+    final r = s * 0.34;
+    final t = clock.value;
+
+    final line = dark ? const Color(0x6BAAACFF) : const Color(0x6B4F46E5);
+    final arc = dark ? const Color(0xF2C9CBFF) : const Color(0xE64F46E5);
+    final glow = dark ? const Color(0xCC8E8CFF) : const Color(0x8C4F46E5);
+    final light = dark ? const Color(0xFFE4E5FF) : const Color(0xFF4F46E5);
+
+    // The soft ball behind the wires, its rim and its glowing middle.
+    canvas.drawCircle(
+      centre.translate(0, dark ? 0 : s * 0.05),
+      r * 0.95,
+      Paint()
+        ..color = dark ? const Color(0x556E6CF5) : const Color(0x383730A3)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.07),
+    );
+    canvas.drawCircle(
+      centre,
+      r,
+      Paint()..color = dark ? const Color(0xFF12132A) : const Color(0xFFEDEDFB),
+    );
+    canvas.drawCircle(
+      centre,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = dark ? const Color(0x29AAACFF) : const Color(0x244F46E5),
+    );
+    canvas.drawCircle(
+      centre,
+      s * 0.16,
+      Paint()
+        ..color = light.withValues(alpha: 0.22)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.07),
+    );
+
+    // Everything turns about the upright axis, then leans a little.
+    final turn = t.turn * 2 * math.pi;
+    _P3 world(_P3 p) => _rx(_rz(_ry(p, turn), 9 * _deg), -18 * _deg);
+    double scale(_P3 p) => 4 * s / (4 * s - p.z); // perspective
+    Offset screen(_P3 p) => centre + Offset(p.x, p.y) * scale(p);
+
+    // Drawn back to front.
+    final parts = <(double, void Function())>[];
+
+    // Each ring is two paths, its far half and its near half: a few dozen
+    // draw calls a frame instead of hundreds of separate lines.
+    void ring(
+      _P3 Function(double a) at,
+      Color color,
+      double width, {
+      bool dashed = false,
+    }) {
+      const n = 48;
+      final far = Path(), near = Path();
+      var from = world(at(0));
+      for (var i = 1; i <= n; i++) {
+        final to = world(at(i / n * 2 * math.pi));
+        if (!dashed || i.isOdd) {
+          final p = screen(from), q = screen(to);
+          (from.z + to.z < 0 ? far : near)
+            ..moveTo(p.dx, p.dy)
+            ..lineTo(q.dx, q.dy);
+        }
+        from = to;
+      }
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..color = color
+        ..strokeWidth = math.max(0.6, width);
+      // Far halves go behind everything; near ones over the far tiles.
+      parts.add((double.negativeInfinity, () => canvas.drawPath(far, paint)));
+      parts.add((0, () => canvas.drawPath(near, paint)));
+    }
+
+    void dot(_P3 local, double radius, double spread) {
+      final p = world(local);
+      final at = screen(p);
+      final k = scale(p);
+      parts.add((
+        p.z,
+        () {
+          for (final (grow, alpha) in const [(1.0, 0.35), (2.0, 0.15)]) {
+            canvas.drawCircle(
+              at,
+              (radius * (1 + grow * 0.45) + spread) * k,
+              Paint()..color = glow.withValues(alpha: alpha),
+            );
+          }
+          canvas.drawCircle(at, radius * k, Paint()..color = light);
+        },
+      ));
+    }
+
+    for (var i = 0; i < 6; i++) {
+      ring(
+        (a) =>
+            _ry((x: r * math.cos(a), y: r * math.sin(a), z: 0), i * 30 * _deg),
+        line,
+        s * 0.0097,
+      );
+    }
+    for (final (y, radius) in const [
+      (0.288, 0.180),
+      (0.170, 0.2945),
+      (0.0, 0.340),
+      (-0.170, 0.2945),
+      (-0.288, 0.180),
+    ]) {
+      ring(
+        (a) => (
+          x: radius * s * math.cos(a),
+          y: y * s,
+          z: radius * s * math.sin(a),
+        ),
+        line,
+        s * (y == 0 ? 0.0172 : 0.0097),
+      );
+    }
+    for (final (lon, lat) in const [
+      (20, -24),
+      (95, 12),
+      (170, -40),
+      (250, 34),
+      (310, -8),
+      (280, -52),
+    ]) {
+      dot(_ry(_rx((x: 0, y: 0, z: r), lat * _deg), lon * _deg), s * 0.022, 0);
+    }
+    // Two tilted orbits, each carrying a light (7 s and 9 s a lap).
+    for (final (ry, rx, lap) in [
+      (35, 64, t.seconds / 7),
+      (-50, 58, (t.seconds + 3) / 9),
+    ]) {
+      final orbit = s * 0.354;
+      _P3 at(double a) => _ry(
+        _rx((x: orbit * math.sin(a), y: -orbit * math.cos(a), z: 0), rx * _deg),
+        ry * _deg,
+      );
+      ring(at, arc, s * 0.0141);
+      dot(at(lap * 2 * math.pi), s * 0.029, s * 0.027);
+    }
+    ring(
+      (a) => (x: s * 0.462 * math.cos(a), y: 0, z: s * 0.462 * math.sin(a)),
+      line.withValues(alpha: line.a * 0.55),
+      1,
+      dashed: true,
+    );
+
+    // Letter tiles ride around the globe, always facing the viewer.
+    for (final (glyph, lon, y) in const [
+      ('A', 25, -0.160),
+      ('文', 115, 0.100),
+      ('अ', 205, -0.040),
+      ('é', 295, 0.180),
+    ]) {
+      final ride = _ry((x: 0, y: 0, z: s * 0.462), lon * _deg);
+      final p = world((x: ride.x, y: y * s, z: ride.z));
+      final at = screen(p);
+      final k = scale(p);
+      parts.add((p.z, () => _tile(canvas, glyph, at, s * 0.17 * k)));
+    }
+
+    parts.sort((a, b) => a.$1.compareTo(b.$1));
+    for (final (_, draw) in parts) {
+      draw();
+    }
+  }
+
+  void _tile(Canvas canvas, String glyph, Offset at, double side) {
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(9 * _deg);
+    final box = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset.zero, width: side, height: side * 0.95),
+      Radius.circular(side * 0.3),
+    );
+    canvas.drawRRect(
+      box.shift(Offset(0, side * 0.3)),
+      Paint()
+        ..color = const Color(0x4014163C)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, side * 0.22),
+    );
+    canvas.drawRRect(
+      box,
+      Paint()..color = dark ? const Color(0xFF22243A) : const Color(0xFFFFFFFF),
+    );
+    canvas.drawRRect(
+      box,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = dark ? const Color(0x66AAACFF) : const Color(0x404F46E5),
+    );
+    final text = TextPainter(
+      text: TextSpan(
+        text: glyph,
+        style: TextStyle(
+          fontFamily: 'Manrope',
+          fontSize: side * 0.53,
+          fontWeight: FontWeight.w700,
+          color: dark ? const Color(0xFFC9CBFF) : const Color(0xFF3730A3),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    text.paint(canvas, Offset(-text.width / 2, -text.height / 2));
+    text.dispose();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GlobePainter old) => old.dark != dark;
 }

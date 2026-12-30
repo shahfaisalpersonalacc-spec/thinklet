@@ -1030,10 +1030,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   /// to the buttons (header, mode switch, card chrome, buttons and the
   /// Write/Notes switch take the rest). Smaller with the keyboard open.
   double _phoneTextHeight(BoxConstraints c) {
-    var chrome = 370.0;
+    var chrome = 381.0; // includes the floating bar
+    if (_showGlobe(c)) chrome += 116; // the globe
     if (_mode == Mode.translate) chrome += 140; // language chips + tip
     if (_hasResult) chrome += 60; // the "Your text | result" tabs
-    if (widget.api == null || _keyboardOpen) chrome -= 84; // no bottom switch
+    if (widget.api == null || _keyboardOpen) chrome -= 85; // no bottom switch
     return (c.maxHeight - chrome).clamp(120.0, 760.0);
   }
 
@@ -1097,16 +1098,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     ),
                   ),
                 if (nav)
-                  Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-                    decoration: BoxDecoration(
-                      border: Border(top: BorderSide(color: TC.line)),
-                    ),
-                    child: _phoneColumn(_tabSwitch(stretch: true)),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 10),
+                    child: Center(child: _tabSwitch(stretch: true)),
                   )
                 else
-                  const SizedBox(height: 12),
+                  // An open note fills to the bottom in its own colour.
+                  SizedBox(height: _tab == AppTab.write ? 12 : 0),
               ],
             ),
           ),
@@ -1223,6 +1221,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           children: [
             Rise(child: _mobileHeader()),
             const SizedBox(height: 8),
+            if (_showGlobe(c)) ...[_globeRow(), const SizedBox(height: 8)],
             Rise(delay: const Duration(milliseconds: 60), child: _modeBlock()),
             const SizedBox(height: 10),
             AnimatedSize(
@@ -1249,6 +1248,42 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       ),
     );
   }
+
+  /// Not on short screens (or with the keyboard up): the text box needs it.
+  bool _showGlobe(BoxConstraints c) => !_keyboardOpen && c.maxHeight >= 680;
+
+  /// One line under the header saying where things stand.
+  String get _globeSays {
+    if (_phase == Phase.checking) return 'Working on it…';
+    if (_phase == Phase.done) {
+      if (_mode == Mode.correct) {
+        return _fixes == 0 ? 'Looks good already.' : '$_fixes fixes applied.';
+      }
+      if (_english?.isDefinition ?? false) {
+        return 'Dictionary entry for one word.';
+      }
+      return 'Translated to $_translatedLang.';
+    }
+    return _input.text.isEmpty ? 'Paste or type a line to get started.' : '';
+  }
+
+  Widget _globeRow() => Row(
+    children: [
+      Globe(
+        size: 108,
+        busy: _phase == Phase.checking,
+        done: _phase == Phase.done,
+      ),
+      const SizedBox(width: 14),
+      Expanded(
+        child: Text(
+          _globeSays,
+          maxLines: 2,
+          style: inter(size: 14, weight: FontWeight.w700),
+        ),
+      ),
+    ],
+  );
 
   /// Below this height the page can't fit, so it scrolls instead.
   static const _fitMinHeight = 600.0;
@@ -1334,6 +1369,31 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(height: compact ? 4 : 8),
+              if (!compact) ...[
+                Row(
+                  children: [
+                    Globe(size: 150, busy: _phase == Phase.checking),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Write it your way.',
+                            style: grotesk(size: 30, spacing: -0.8),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Fix grammar, translate, or change the tone.',
+                            style: inter(size: 15, color: TC.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+              ],
               if (fit) Expanded(child: columns) else columns,
             ],
           ),
@@ -1412,72 +1472,127 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   /// header (240 px) on wide screens. The open one is filled berry.
   /// Home / Write / Notes. [stretch]: the phone's bottom bar (icon over
   /// label); otherwise the wide header's text tabs.
+  static const _tabs = [
+    (AppTab.home, 'Feed', Icons.home_outlined, Icons.home_rounded),
+    (AppTab.write, 'Write', Icons.edit_outlined, Icons.edit_rounded),
+    (AppTab.notes, 'Notes', Icons.book_outlined, Icons.book_rounded),
+  ];
+
+  /// Feed | Write | Notes. Phones ([stretch]) get a floating capsule where
+  /// only the current tab shows its name; wide screens a switch in the header.
   Widget _tabSwitch({bool stretch = false}) {
-    Widget seg(AppTab t, String label, IconData icon) {
+    Widget seg(AppTab t, String label, IconData icon, IconData filled) {
       final on = _tab == t;
-      final color = on ? (stretch ? TC.berry : TC.berryD) : TC.muted;
-      final weight = on ? FontWeight.w600 : FontWeight.w500;
+      final color = on ? TC.berryD : TC.muted;
+      final text = Text(
+        label,
+        style: inter(
+          size: stretch ? 12 : 14,
+          weight: on || !stretch ? FontWeight.w700 : FontWeight.w500,
+          color: color,
+        ),
+      );
       return Semantics(
         selected: on,
         child: Pressable(
           onTap: () => _setTab(t),
           label: label,
-          radius: 10,
+          radius: 30,
           lift: false,
-          pressScale: 0.96,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            height: stretch ? 54 : 44,
-            padding: EdgeInsets.symmetric(horizontal: stretch ? 0 : 14),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: !stretch && on ? TC.berryT : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: ExcludeSemantics(
-              child: stretch
-                  ? Column(
+          pressScale: 0.94,
+          child: stretch
+              // The current tab widens into a soft pill: icon and name.
+              ? AnimatedContainer(
+                  duration: const Duration(milliseconds: 260),
+                  curve: easeOutSoft,
+                  height: 48,
+                  padding: EdgeInsets.symmetric(horizontal: on ? 22 : 18),
+                  decoration: BoxDecoration(
+                    color: on ? TC.track : TC.track.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: ExcludeSemantics(
+                    child: AnimatedSize(
+                      duration: const Duration(milliseconds: 260),
+                      curve: easeOutSoft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            on ? filled : icon,
+                            size: 24,
+                            color: on ? TC.ink : TC.muted,
+                          ),
+                          if (on) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              label,
+                              style: inter(size: 14, weight: FontWeight.w700),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: on ? TC.berryT : Colors.transparent,
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: ExcludeSemantics(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(icon, size: 22, color: color),
-                        const SizedBox(height: 4),
-                        Text(
-                          label,
-                          style: inter(size: 12, weight: weight, color: color),
-                        ),
+                        Icon(icon, size: 18, color: color),
+                        const SizedBox(width: 8),
+                        text,
                       ],
-                    )
-                  : Text(
-                      label,
-                      style: inter(size: 15, weight: weight, color: color),
                     ),
-            ),
-          ),
+                  ),
+                ),
         ),
       );
     }
 
-    final home = seg(AppTab.home, 'Feed', Icons.dynamic_feed_outlined);
-    final write = seg(AppTab.write, 'Write', Icons.edit_outlined);
-    final notes = seg(AppTab.notes, 'Notes', Icons.description_outlined);
     if (stretch) {
-      return Row(
-        children: [
-          Expanded(child: home),
-          Expanded(child: write),
-          Expanded(child: notes),
-        ],
+      return Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: TC.card,
+          borderRadius: BorderRadius.circular(34),
+          border: Border.all(color: TC.edge),
+          boxShadow: TC.shadow,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (i, (t, label, icon, filled)) in _tabs.indexed) ...[
+              if (i > 0) const SizedBox(width: 6),
+              seg(t, label, icon, filled),
+            ],
+          ],
+        ),
       );
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        home,
-        const SizedBox(width: 2),
-        write,
-        const SizedBox(width: 2),
-        notes,
-      ],
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: TC.track,
+        borderRadius: BorderRadius.circular(34),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, (t, label, icon, filled)) in _tabs.indexed) ...[
+            if (i > 0) const SizedBox(width: 2),
+            seg(t, label, icon, filled),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1634,15 +1749,19 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         label: 'Profile',
         radius: 12,
         child: Container(
-          width: 32,
-          height: 32,
-          margin: const EdgeInsets.all(6),
+          width: 42,
+          height: 42,
+          margin: const EdgeInsets.only(left: 2),
           alignment: Alignment.center,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: TC.ink),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: TC.fill),
           child: ExcludeSemantics(
             child: Text(
               name.isEmpty ? '?' : name[0].toUpperCase(),
-              style: inter(size: 13, weight: FontWeight.w800, color: TC.bg),
+              style: inter(
+                size: 16,
+                weight: FontWeight.w800,
+                color: TC.onBerry,
+              ),
             ),
           ),
         ),
@@ -1694,38 +1813,42 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       return showModalBottomSheet<T>(
         context: context,
         isScrollControlled: true,
-        backgroundColor: TC.card,
+        // The sheet paints its own background (below), so it follows a theme
+        // switch made while it is open.
+        backgroundColor: Colors.transparent,
         barrierColor: TC.backdrop,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
         builder: (c) => ValueListenableBuilder<bool>(
           valueListenable: AppTheme.dark,
-          builder: (c, _, _) => SafeArea(
-            top: false,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(c).height * 0.85,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: TC.line,
-                          borderRadius: BorderRadius.circular(2),
+          builder: (c, _, _) => Material(
+            color: TC.card,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            clipBehavior: Clip.antiAlias,
+            child: SafeArea(
+              top: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(c).height * 0.85,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: TC.line,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Flexible(child: content(c)),
-                  ],
+                      const SizedBox(height: 10),
+                      Flexible(child: content(c)),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1789,14 +1912,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: TC.ink,
+                          color: TC.fill,
                         ),
                         child: Text(
                           name.isEmpty ? '?' : name[0].toUpperCase(),
                           style: inter(
                             size: 21,
                             weight: FontWeight.w600,
-                            color: TC.bg,
+                            color: Colors.white,
                           ),
                         ),
                       ),
@@ -2037,6 +2160,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       clipBehavior: Clip.none,
       children: [
         RoundIconButton(
+          filled: true,
+          border: true,
           icon: Icons.notifications_none_rounded,
           label: _unread > 0 ? 'Notifications, $_unread new' : 'Notifications',
           onTap: _openAlerts,
@@ -2052,7 +2177,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 height: 12,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: TC.berry,
+                  color: const Color(0xFFF43F5E),
                   border: Border.all(color: TC.bg, width: 2),
                 ),
               ),
@@ -2183,6 +2308,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _historyButton() => Tooltip(
     message: 'History',
     child: RoundIconButton(
+      filled: true,
+      border: true,
       icon: Icons.history_rounded,
       label: 'Open history',
       onTap: () => setState(() => _histOpen = true),
@@ -2216,8 +2343,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
       ),
       if (!_signedIn) const ThemeToggle(),
-      if (!_signedIn || _tab == AppTab.write) _historyButton(),
-      if (_signedIn) ...[_bellButton(), _profileButton()],
+      if (!_signedIn || _tab == AppTab.write) ...[
+        _historyButton(),
+        const SizedBox(width: 8),
+      ],
+      if (_signedIn) ...[
+        _bellButton(),
+        const SizedBox(width: 8),
+        _profileButton(),
+      ],
     ],
   );
 
@@ -2230,23 +2364,34 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       if (widget.api != null) _tabSwitch(),
       const Spacer(),
       const ThemeToggle(),
+      const SizedBox(width: 8),
       _historyButton(),
-      if (_signedIn) ...[_bellButton(), _profileButton()],
+      if (_signedIn) ...[
+        const SizedBox(width: 8),
+        _bellButton(),
+        const SizedBox(width: 8),
+        _profileButton(),
+      ],
     ],
   );
 
-  /// The design's web header: a card-coloured bar with a line under it.
-  Widget _webBar() => Container(
-    decoration: BoxDecoration(
-      color: TC.card,
-      border: Border(bottom: BorderSide(color: TC.line)),
-    ),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1800),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-          child: Rise(child: _webHeader()),
+  /// The design's web header: a floating rounded bar.
+  Widget _webBar() => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1800),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+        child: Rise(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            decoration: BoxDecoration(
+              color: TC.card,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: TC.edge),
+              boxShadow: TC.shadow,
+            ),
+            child: _webHeader(),
+          ),
         ),
       ),
     ),
@@ -2318,7 +2463,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         'Correct',
                         Icons.check_rounded,
                         !translate,
-                        TC.mintD,
+                        TC.ok,
                         () => _setMode(Mode.correct),
                       ),
                     ),
@@ -2348,7 +2493,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('TRANSLATE TO', style: capsLabel()),
+                        Text('Translate to', style: capsLabel()),
                         const SizedBox(height: 8),
                         _LangStrip(selected: _lang, onPick: _pickLang),
                       ],
@@ -2363,9 +2508,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _segButton(
     String label,
-    IconData _, // the design's switch is text only
+    IconData icon,
     bool selected,
-    Color _,
+    Color iconColor,
     VoidCallback onTap,
   ) {
     return Semantics(
@@ -2379,15 +2524,20 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         child: SizedBox(
           height: 38,
           child: ExcludeSemantics(
-            child: Center(
-              child: Text(
-                label,
-                style: inter(
-                  size: 15,
-                  weight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? TC.ink : TC.muted,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 17, color: selected ? iconColor : TC.muted),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: inter(
+                    size: 14,
+                    weight: FontWeight.w700,
+                    color: selected ? TC.ink : TC.muted,
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -2406,8 +2556,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: TC.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: checking ? TC.berry : TC.line),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: checking ? TC.berry : TC.edge),
+        boxShadow: TC.shadow,
       ),
       child: Stack(
         children: [
@@ -2416,7 +2567,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('YOUR LINE', style: capsLabel()),
+                Text('Your line', style: capsLabel()),
                 const SizedBox(height: 12),
                 _flexOrFixed(
                   fill: fill,
@@ -2489,7 +2640,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         style: inter(size: 13, color: TC.muted),
                       ),
                     ),
-                    if (translate)
+                    if (FloatWindow.instance.supported)
+                      IconButton(
+                        onPressed: _floatWrite,
+                        tooltip: 'Float on top',
+                        iconSize: 18,
+                        color: TC.muted,
+                        icon: const Icon(
+                          Icons.open_in_new_rounded,
+                          semanticLabel: 'Float on top',
+                        ),
+                      ),
+                    if (translate && web)
                       _speakInMenu()
                     else
                       Pressable(
@@ -2513,29 +2675,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                           ),
                         ),
                       ),
-                    const SizedBox(width: 6),
-                    _micButton(),
+                    if (web) ...[const SizedBox(width: 6), _micButton()],
                   ],
                 ),
               ],
             ),
           ),
           if (checking) ScanLine(top: 44, travel: web ? 200 : 120),
-          if (FloatWindow.instance.supported)
-            Positioned(
-              top: 4,
-              right: 4,
-              child: IconButton(
-                onPressed: _floatWrite,
-                tooltip: 'Float on top',
-                iconSize: 18,
-                color: TC.muted,
-                icon: const Icon(
-                  Icons.picture_in_picture_alt_rounded,
-                  semanticLabel: 'Float on top',
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -2606,7 +2752,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       PopupMenuItem<String>(
         enabled: false,
         height: 30,
-        child: Text('I WILL SPEAK IN', style: capsLabel()),
+        child: Text('I will speak in', style: capsLabel()),
       ),
       for (final l in speechLanguages.keys)
         PopupMenuItem<String>(
@@ -2676,13 +2822,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             style: inter(size: 13, height: 1.4, color: TC.muted),
           ),
           const SizedBox(height: 12),
-          primary,
+          Row(
+            children: [
+              _micButton(),
+              const SizedBox(width: 10),
+              _speakInMenu(),
+              const SizedBox(width: 10),
+              Expanded(child: primary),
+            ],
+          ),
         ],
       );
     }
-    // Tone on the left, Correct (a little wider) on the right.
+    // Phones: mic, Tone, then Correct (a little wider).
     return Row(
       children: [
+        if (!web) ...[_micButton(), const SizedBox(width: 10)],
         Expanded(
           flex: 10,
           child: Semantics(
@@ -2891,7 +3046,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _cardHeader(
-                  'CORRECTED',
+                  'Corrected',
                   Pill(
                     _fixes == 0
                         ? 'Looks good'
@@ -3076,7 +3231,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       return _definitionCard(english, web: web);
     }
     final rtl = _isRtl(_translatedLang);
-    final label = english?.kind == 'explanation' ? 'MEANING' : 'TRANSLATION';
+    final label = english?.kind == 'explanation' ? 'Meaning' : 'Translation';
     final typeOut = _typedSeq != _trSeq;
     _typedSeq = _trSeq;
     return Rise(
@@ -3141,7 +3296,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _cardHeader(
-                'DEFINITION',
+                'Definition',
                 Pill('Dictionary', color: TC.peach, textColor: TC.peachD),
                 _saveButton(
                   title: 'Definition: ${r.word}',
@@ -3200,7 +3355,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               ],
               if (r.synonyms.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                Text('SYNONYMS', style: capsLabel()),
+                Text('Synonyms', style: capsLabel()),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,

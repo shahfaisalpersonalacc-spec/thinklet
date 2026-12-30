@@ -368,6 +368,7 @@ class _NoteEditorState extends State<NoteEditor> {
     VoidCallback onTap, {
     Color? color,
     bool on = false,
+    bool boxed = false, // the back button
   }) => Tooltip(
     message: label,
     child: Pressable(
@@ -379,10 +380,11 @@ class _NoteEditorState extends State<NoteEditor> {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
+          borderRadius: BorderRadius.circular(boxed ? 14 : 22),
           color: on ? TC.veil : Colors.transparent,
+          border: boxed ? Border.all(color: TC.edge) : null,
         ),
-        child: Icon(icon, size: 19, color: color ?? TC.ink),
+        child: Icon(icon, size: boxed ? 22 : 19, color: color ?? TC.ink),
       ),
     ),
   );
@@ -563,6 +565,7 @@ class _NoteEditorState extends State<NoteEditor> {
                   : Icons.close_rounded,
               widget.fullScreen ? 'Back to notes' : 'Close note',
               _close,
+              boxed: true,
             ),
           const SizedBox(width: 2),
           Expanded(

@@ -32,7 +32,7 @@ void main() {
       const MaterialApp(home: Scaffold(body: PostBody(curl))),
     );
     expect(find.byType(CodeBlock), findsOneWidget);
-    expect(find.text('CURL'), findsOneWidget);
+    expect(find.text('curl'), findsOneWidget);
     final text = tester.widget<SelectableText>(find.byType(SelectableText));
     expect(text.data, curl); // indentation and line breaks unchanged
     expect(find.bySemanticsLabel('Copy code'), findsOneWidget);

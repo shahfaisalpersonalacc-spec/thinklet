@@ -928,7 +928,7 @@ void main() {
       'Try this:\n\n```\ncurl https://x.dev\n  -d a=1\n```',
     );
     expect(find.text('Try this:'), findsOneWidget);
-    expect(find.text('CURL'), findsOneWidget);
+    expect(find.text('curl'), findsOneWidget);
 
     // Reopens on Home next time (the tab is remembered).
     final prefs = await SharedPreferences.getInstance();
@@ -1117,11 +1117,11 @@ void main() {
     await tester.tap(find.text('Feed post by sara'));
     await settle(tester);
     expect(find.text('List files:'), findsOneWidget);
-    expect(find.text('CODE'), findsOneWidget); // black code box
+    expect(find.text('code'), findsOneWidget); // black code box
     expect(find.text('ls -la'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Edit note text'));
     await settle(tester);
-    expect(find.text('CODE'), findsNothing); // raw text to edit
+    expect(find.text('code'), findsNothing); // raw text to edit
   });
 
   testWidgets('a note can float on top and come back with what was typed', (
@@ -1221,7 +1221,7 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
     await settle(tester);
 
-    await tester.enterText(searchBox(), 'CURL');
+    await tester.enterText(searchBox(), 'curl');
     await tester.pump(const Duration(milliseconds: 400));
     await settle(tester);
     expect(find.text('Use curl for that'), findsOneWidget);
@@ -1310,7 +1310,7 @@ void main() {
     tester,
   ) async {
     await start(tester, signedIn: true);
-    expect(find.text('YOUR LINE'), findsOneWidget); // last tab: Write
+    expect(find.text('Your line'), findsOneWidget); // last tab: Write
     await tester.tap(find.bySemanticsLabel('Notes'));
     await settle(tester);
 
@@ -1330,12 +1330,12 @@ void main() {
 
     await reload();
     expect(find.text('New note'), findsOneWidget);
-    expect(find.text('YOUR LINE'), findsNothing);
+    expect(find.text('Your line'), findsNothing);
 
     await tester.tap(find.bySemanticsLabel('Write'));
     await settle(tester);
     await reload();
-    expect(find.text('YOUR LINE'), findsOneWidget);
+    expect(find.text('Your line'), findsOneWidget);
   });
 
   testWidgets('signing in offers to turn on notifications', (tester) async {
@@ -1460,6 +1460,11 @@ void main() {
     );
     await settle(tester);
     expect(AppTheme.dark.value, !wasDark);
+    // The open sheet's background follows the new theme.
+    expect(
+      find.byWidgetPredicate((w) => w is Material && w.color == TC.card),
+      findsWidgets,
+    );
     AppTheme.dark.value = wasDark;
     await settle(tester);
 

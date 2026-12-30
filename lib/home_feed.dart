@@ -604,7 +604,7 @@ class HomeFeedState extends State<HomeFeed> {
     final length = _outgoing.length;
     final canShare = _outgoing.isNotEmpty && !_posting;
     return PanelCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 14, 8),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -661,11 +661,7 @@ class HomeFeedState extends State<HomeFeed> {
           const SizedBox(height: 8),
           Row(
             children: [
-              // Nudged left so its icon lines up with the text above.
-              Transform.translate(
-                offset: const Offset(-10, 0),
-                child: _codeToggle(),
-              ),
+              _codeToggle(),
               Expanded(
                 child: length == 0
                     ? const SizedBox.shrink()
@@ -712,10 +708,11 @@ class HomeFeedState extends State<HomeFeed> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: _codeMode ? TC.berryT : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            color: _codeMode ? TC.berryT : TC.track,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: _codeMode ? TC.berry : TC.edge),
           ),
           child: ExcludeSemantics(
             child: Row(
@@ -738,104 +735,103 @@ class HomeFeedState extends State<HomeFeed> {
   Widget _postCard(Post p) {
     final initial = p.author.isEmpty ? '?' : p.author[0].toUpperCase();
     return PanelCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              ExcludeSemantics(
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: p.mine ? TC.ink : TC.track,
-                  ),
-                  child: Text(
-                    initial,
-                    style: inter(
-                      size: 14,
-                      weight: FontWeight.w800,
-                      color: p.mine ? TC.bg : TC.ink,
-                    ),
-                  ),
+          ExcludeSemantics(
+            child: Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: p.mine ? TC.fill : TC.track,
+              ),
+              child: Text(
+                initial,
+                style: inter(
+                  size: 15,
+                  weight: FontWeight.w800,
+                  color: p.mine ? Colors.white : TC.ink,
                 ),
               ),
-              const SizedBox(width: 10),
-              // Name + time take the free space, so Save sits at the far right.
-              Expanded(
-                child: Row(
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
                   children: [
                     Flexible(
                       child: Text(
                         p.mine ? '${p.author} (you)' : p.author,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: inter(size: 14, weight: FontWeight.w800),
+                        style: inter(size: 15, weight: FontWeight.w700),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '· ${ago(p.at)}',
-                      style: inter(size: 12, color: TC.muted),
-                    ),
+                    const SizedBox(width: 8),
+                    Text(ago(p.at), style: inter(size: 12, color: TC.muted)),
                   ],
                 ),
-              ),
-              // Save to notes sits top right, beside the name.
-              _action(
-                _saved.contains(p.id)
-                    ? 'Saved'
-                    : _saving.contains(p.id)
-                    ? 'Saving…'
-                    : 'Save',
-                _saved.contains(p.id)
-                    ? Icons.bookmark_rounded
-                    : Icons.bookmark_add_outlined,
-                () => _saveToNotes(p),
-                color: _saved.contains(p.id) ? TC.berryD : null,
-                semantics: 'Save post by ${p.author} to notes',
-              ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 10, 8, 4), // full width
-            child: PostBody(p.body), // text, ```code```, curl…
-          ),
-          // One line on every screen: shrinks a little rather than wrapping.
-          // Shifted left so the first icon lines up with the text above.
-          Transform.translate(
-            offset: const Offset(-8, 0),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                children: [
-                  _action(
-                    _copied == p.id ? 'Copied' : 'Copy',
-                    _copied == p.id ? Icons.check_rounded : Icons.copy_rounded,
-                    () => _copy(p),
-                    semantics: 'Copy post by ${p.author}',
+                const SizedBox(height: 4),
+                PostBody(p.body), // text, ```code```, curl…
+                const SizedBox(height: 4),
+                // One line on every screen: shrinks rather than wrapping.
+                // Shifted left so the first icon lines up with the text.
+                Transform.translate(
+                  offset: const Offset(-8, 0),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        _action(
+                          _saved.contains(p.id)
+                              ? 'Saved'
+                              : _saving.contains(p.id)
+                              ? 'Saving…'
+                              : 'Save',
+                          _saved.contains(p.id)
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_add_outlined,
+                          () => _saveToNotes(p),
+                          color: _saved.contains(p.id) ? TC.berryD : null,
+                          semantics: 'Save post by ${p.author} to notes',
+                        ),
+                        _action(
+                          _copied == p.id ? 'Copied' : 'Copy',
+                          _copied == p.id
+                              ? Icons.check_rounded
+                              : Icons.copy_rounded,
+                          () => _copy(p),
+                          semantics: 'Copy post by ${p.author}',
+                        ),
+                        if (FloatWindow.instance.supported)
+                          _action(
+                            'Float',
+                            Icons.open_in_new_rounded,
+                            () => _float(p),
+                            semantics: 'Float post by ${p.author}',
+                          ),
+                        if (p.canDelete)
+                          _action(
+                            'Delete',
+                            Icons.delete_outline_rounded,
+                            () => _delete(p),
+                            color: TC.roseD,
+                            semantics: 'Delete post by ${p.author}',
+                          ),
+                      ],
+                    ),
                   ),
-                  if (FloatWindow.instance.supported)
-                    _action(
-                      'Float',
-                      Icons.picture_in_picture_alt_rounded,
-                      () => _float(p),
-                      semantics: 'Float post by ${p.author}',
-                    ),
-                  if (p.canDelete)
-                    _action(
-                      'Delete',
-                      Icons.delete_outline_rounded,
-                      () => _delete(p),
-                      color: TC.roseD,
-                      semantics: 'Delete post by ${p.author}',
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],

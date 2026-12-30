@@ -323,7 +323,7 @@ void main() {
     expect(find.text('Apply to text'), findsNothing);
 
     // A short drag snaps back to where it was.
-    await tester.drag(find.text('YOUR LINE'), const Offset(-60, 0));
+    await tester.drag(find.text('Your line'), const Offset(-60, 0));
     await settle();
     expect(find.byType(TextField), findsOneWidget);
 
