@@ -1457,7 +1457,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       );
     }
 
-    final home = seg(AppTab.home, 'Home', Icons.home_outlined);
+    final home = seg(AppTab.home, 'Feed', Icons.dynamic_feed_outlined);
     final write = seg(AppTab.write, 'Write', Icons.edit_outlined);
     final notes = seg(AppTab.notes, 'Notes', Icons.description_outlined);
     if (stretch) {
@@ -1575,7 +1575,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
         title: Text('Turn on notifications?', style: grotesk(size: 20)),
         content: Text(
-          'Get a notification when someone shares a new post on Home.',
+          'Get a notification when someone shares a new post in Feed.',
           style: inter(size: 14, height: 1.5, color: TC.muted),
         ),
         actions: [
@@ -1610,7 +1610,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       SnackBar(
         content: Text(switch (permission) {
           'granted' =>
-            "Notifications are on: you'll hear about new Home posts while "
+            "Notifications are on: you'll hear about new Feed posts while "
                 'Thinklet is open. To turn them off, use the browser\'s site '
                 'settings.',
           _ =>
@@ -1816,7 +1816,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                           Text(
                             _profile?.username == null
                                 ? (_profile?.email ?? '')
-                                : 'Shown on your Home posts',
+                                : 'Shown on your Feed posts',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: inter(size: 14, color: TC.muted),
@@ -2206,7 +2206,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 title: !_signedIn
                     ? null
                     : switch (_tab) {
-                        AppTab.home => 'Home',
+                        AppTab.home => 'Feed',
                         AppTab.write => 'Write',
                         AppTab.notes => 'Notes',
                       },
@@ -4284,7 +4284,7 @@ class _UsernameDialogState extends State<_UsernameDialog> {
         ),
         const SizedBox(height: 8),
         Text(
-          _error ?? 'Shown on your Home posts. 3-20 letters, numbers, _ or .',
+          _error ?? 'Shown on your Feed posts. 3-20 letters, numbers, _ or .',
           style: inter(size: 13, color: _error != null ? TC.roseD : TC.muted),
         ),
       ],

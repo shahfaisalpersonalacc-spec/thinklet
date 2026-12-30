@@ -250,10 +250,26 @@ class Brand extends StatelessWidget {
     children: [
       ThinkletLogo(size: web ? 26 : 24),
       const SizedBox(width: 8),
-      Text(
-        title ?? 'Thinklet',
-        style: grotesk(size: web ? 22 : 20, spacing: -0.5),
-      ),
+      if (title == null)
+        Text('Thinklet', style: grotesk(size: web ? 22 : 20, spacing: -0.5))
+      else
+        // The app's name, small, over the page's name.
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Thinklet',
+              style: inter(
+                size: 11,
+                height: 1.2,
+                weight: FontWeight.w700,
+                color: TC.muted,
+              ),
+            ),
+            Text(title!, style: grotesk(size: 20, height: 1.2, spacing: -0.5)),
+          ],
+        ),
     ],
   );
 }

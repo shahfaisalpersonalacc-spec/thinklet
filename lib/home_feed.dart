@@ -386,9 +386,9 @@ class HomeFeedState extends State<HomeFeed> {
     setState(() => _saving.add(p.id));
     final note = await _guard(() async {
       var n = await widget.api.createNote({
-        'title': 'Home post by ${p.author}',
+        'title': 'Feed post by ${p.author}',
         'body': p.body,
-        'tags': ['home'],
+        'tags': ['feed'],
         'source_key': 'post-${p.id}',
       });
       if (n.trashed) n = await widget.api.restoreNote(n.id); // saved before
@@ -437,7 +437,7 @@ class HomeFeedState extends State<HomeFeed> {
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
-                      'Home',
+                      'Feed',
                       style: grotesk(size: 26, spacing: -0.8),
                     ),
                   ),

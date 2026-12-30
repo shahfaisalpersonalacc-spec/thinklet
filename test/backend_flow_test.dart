@@ -883,7 +883,7 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget);
     expect(find.text('Good morning everyone'), findsOneWidget);
@@ -939,7 +939,7 @@ void main() {
     tester,
   ) async {
     await start(tester, signedIn: true);
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     await tester.tap(composer().first);
     await tester.enterText(composer().first, 'line one');
@@ -971,7 +971,7 @@ void main() {
     tester,
   ) async {
     await start(tester, signedIn: true);
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     final box = composer().first;
     await tester.tap(box);
@@ -1040,7 +1040,7 @@ void main() {
         'can_delete': false,
       });
     }
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     expect(find.text('Load older posts'), findsNothing); // no button
     await tester.scrollUntilVisible(
@@ -1077,14 +1077,14 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
     await settle(tester);
     expect(server.notes.length, 1);
-    expect(server.notes.first['title'], 'Home post by sara');
+    expect(server.notes.first['title'], 'Feed post by sara');
     expect(server.notes.first['body'], 'Use git switch -c');
-    expect(server.notes.first['tags'], ['home']);
+    expect(server.notes.first['tags'], ['feed']);
     expect(find.text('Saved'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
     await settle(tester);
@@ -1103,7 +1103,7 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
     await settle(tester);
@@ -1114,7 +1114,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Notes'));
     await settle(tester);
     expect(find.textContaining('```'), findsNothing); // card hides fences
-    await tester.tap(find.text('Home post by sara'));
+    await tester.tap(find.text('Feed post by sara'));
     await settle(tester);
     expect(find.text('List files:'), findsOneWidget);
     expect(find.text('CODE'), findsOneWidget); // black code box
@@ -1207,7 +1207,7 @@ void main() {
         'can_delete': false,
       });
     }
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     expect(find.text('Lunch at noon'), findsOneWidget);
 
@@ -1254,7 +1254,7 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Float post by sara'));
     await settle(tester);
@@ -1404,7 +1404,7 @@ void main() {
     expect(notifier.shown, ['sara posted on Thinklet | Try this: ls -la']);
 
     // Looking at the Home wall: still notified.
-    await tester.tap(find.bySemanticsLabel('Home'));
+    await tester.tap(find.bySemanticsLabel('Feed'));
     await settle(tester);
     server.posts.add({
       'id': 'p4',
@@ -1449,7 +1449,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Profile'));
     await settle(tester);
     expect(find.text('me_user'), findsOneWidget);
-    expect(find.text('Shown on your Home posts'), findsOneWidget);
+    expect(find.text('Shown on your Feed posts'), findsOneWidget);
 
     // Theme switch stays in the menu.
     final wasDark = AppTheme.dark.value;
