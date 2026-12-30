@@ -124,12 +124,15 @@ class _BrowserPane extends FloatPane {
   }
 
   /// Copy button that says so for a moment.
-  web.HTMLButtonElement _copyButton(String Function() text) {
+  web.HTMLButtonElement _copyButton(
+    String Function() text, [
+    String label = 'Copy',
+  ]) {
     late final web.HTMLButtonElement b;
-    b = _button('Copy', () {
+    b = _button(label, () {
       _win.navigator.clipboard.writeText(text());
       b.textContent = 'Copied';
-      Timer(const Duration(seconds: 2), () => b.textContent = 'Copy');
+      Timer(const Duration(seconds: 2), () => b.textContent = label);
     });
     return b;
   }
@@ -183,7 +186,10 @@ class _BrowserPane extends FloatPane {
       _make<web.HTMLDivElement>('div', c.title)
         ..style.setProperty('font-weight', '700'),
     );
-    for (final part in postParts(c.body)) {
+    // A post that is only code needs one button, not one per block plus one.
+    final parts = postParts(c.body).toList();
+    final onlyCode = parts.length == 1 && parts.first.code;
+    for (final part in parts) {
       final block = _make<web.HTMLDivElement>(part.code ? 'pre' : 'div');
       block.textContent = part.text;
       _style(block, {
@@ -201,10 +207,17 @@ class _BrowserPane extends FloatPane {
         },
       });
       _holder.appendChild(block);
-      if (part.code) _holder.appendChild(_copyButton(() => part.text));
+      if (part.code) {
+        _holder.appendChild(
+          _copyButton(() => part.text, onlyCode ? 'Copy' : 'Copy code'),
+        );
+      }
     }
-    final all = _copyButton(() => c.body)
-      ..style.setProperty('margin-top', '10px');
+    if (onlyCode) return;
+    final hasCode = parts.any((p) => p.code);
+    final all = _copyButton(() => c.body, hasCode ? 'Copy all' : 'Copy')
+      ..style.setProperty('margin-top', '10px')
+      ..style.setProperty('margin-left', hasCode ? '8px' : '0');
     _holder.appendChild(all);
   }
 
