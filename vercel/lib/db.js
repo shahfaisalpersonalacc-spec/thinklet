@@ -286,13 +286,19 @@ function sqlRepo(sql) {
 
     // ------------------------------------------------------------- posts
     /** Newest first; [before]: only posts older than that (for "load more"). */
-    listPosts: (limit, before) =>
-      before
-        ? q('select * from posts where created_at < $2 order by created_at desc limit $1', [
-            limit,
-            before,
-          ])
-        : q('select * from posts order by created_at desc limit $1', [limit]),
+    // [search]: text or author contains it, any capitals.
+    listPosts: (limit, before, search) => {
+      const values = [limit];
+      const where = [];
+      if (before) where.push(`created_at < $${values.push(before)}`);
+      if (search) {
+        // %, _ and \ are typed text here, not wildcards.
+        const n = values.push(`%${search.replace(/[\\%_]/g, '\\$&')}%`);
+        where.push(`(body ilike $${n} or author ilike $${n})`);
+      }
+      const filter = where.length ? `where ${where.join(' and ')}` : '';
+      return q(`select * from posts ${filter} order by created_at desc limit $1`, values);
+    },
 
     createPost: (uid, author, text) =>
       one('insert into posts (user_id, author, body) values ($1, $2, $3) returning *', [

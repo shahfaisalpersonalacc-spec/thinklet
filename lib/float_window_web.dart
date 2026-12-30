@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -6,6 +7,7 @@ import 'package:web/web.dart' as web;
 
 import 'float_window.dart';
 import 'notes/note.dart';
+import 'post_body.dart';
 
 FloatWindow platformFloatWindow() => _BrowserFloatWindow();
 
@@ -39,20 +41,21 @@ class _BrowserFloatWindow extends FloatWindow {
     FloatContent content, {
     required void Function(String title, String body) onEdit,
     required VoidCallback onClosed,
+    VoidCallback? onAction,
   }) async {
     final win = await _documentPip
         .requestWindow(_PipOptions(width: 340, height: 420))
         .toDart;
-    final pane = _BrowserPane(win, content, onEdit);
+    final pane = _BrowserPane(win, content, onEdit, onAction);
     win.addEventListener('pagehide', ((web.Event _) => onClosed()).toJS);
     return pane;
   }
 }
 
 class _BrowserPane extends FloatPane {
-  _BrowserPane(this._win, FloatContent content, this._onEdit) {
+  _BrowserPane(this._win, FloatContent content, this._onEdit, this._onAction) {
     final doc = _win.document;
-    doc.title = 'Thinklet note';
+    doc.title = 'Thinklet';
     _title = doc.createElement('input') as web.HTMLInputElement;
     _title
       ..placeholder = 'Title'
@@ -77,10 +80,132 @@ class _BrowserPane extends FloatPane {
       'flex-direction': 'column',
       'font-family': "system-ui, -apple-system, 'Segoe UI', sans-serif",
     });
-    body
-      ..appendChild(_title)
-      ..appendChild(_holder);
+    switch (content.kind) {
+      case FloatKind.note:
+        body
+          ..appendChild(_title)
+          ..appendChild(_holder);
+      case FloatKind.post:
+        _style(_holder, {'margin-top': '0', 'overflow': 'auto'});
+        body.appendChild(_holder);
+      case FloatKind.write:
+        _buildWrite();
+    }
     show(content);
+  }
+
+  final VoidCallback? _onAction;
+  late final web.HTMLButtonElement _action;
+  late final web.HTMLDivElement _result;
+  late final web.HTMLButtonElement _copyResult;
+  String _answer = '';
+
+  T _make<T extends web.HTMLElement>(String tag, [String text = '']) {
+    final el = _win.document.createElement(tag) as T;
+    if (text.isNotEmpty) el.textContent = text;
+    return el;
+  }
+
+  web.HTMLButtonElement _button(String label, void Function() onTap) {
+    final b = _make<web.HTMLButtonElement>('button', label);
+    _style(b, {
+      'align-self': 'flex-start',
+      'border': '1px solid currentColor',
+      'border-radius': '8px',
+      'background': 'transparent',
+      'color': 'inherit',
+      'font': '600 13px inherit',
+      'font-family': 'inherit',
+      'padding': '6px 14px',
+      'cursor': 'pointer',
+    });
+    b.addEventListener('click', ((web.Event _) => onTap()).toJS);
+    return b;
+  }
+
+  /// Copy button that says so for a moment.
+  web.HTMLButtonElement _copyButton(String Function() text) {
+    late final web.HTMLButtonElement b;
+    b = _button('Copy', () {
+      _win.navigator.clipboard.writeText(text());
+      b.textContent = 'Copied';
+      Timer(const Duration(seconds: 2), () => b.textContent = 'Copy');
+    });
+    return b;
+  }
+
+  /// The Write box: text, Correct/Translate, then the answer.
+  void _buildWrite() {
+    final t = _make<web.HTMLTextAreaElement>('textarea');
+    t
+      ..placeholder = 'Type or paste your text…'
+      ..setAttribute('aria-label', 'Your text');
+    _style(t, {'flex': '1', 'min-height': '70px', 'resize': 'none'});
+    t.addEventListener('input', _changed);
+    _text = t;
+    _action = _button('Correct', () => _onAction?.call());
+    _result = _make<web.HTMLDivElement>('div');
+    _style(_result, {
+      'flex': '1',
+      'min-height': '0',
+      'overflow': 'auto',
+      'white-space': 'pre-wrap',
+      'overflow-wrap': 'anywhere',
+      'font-size': '15px',
+      'line-height': '1.55',
+      'margin': '10px 0',
+      'scrollbar-width': 'none',
+    });
+    _copyResult = _copyButton(() => _answer);
+    _action.style.setProperty('margin-top', '10px');
+    _win.document.body!
+      ..appendChild(t)
+      ..appendChild(_action)
+      ..appendChild(_result)
+      ..appendChild(_copyResult);
+  }
+
+  void _showWrite(FloatContent c) {
+    final t = _text!;
+    _bare(t);
+    _style(t, {'font-size': '15px', 'line-height': '1.55'});
+    if (t.value != c.body) t.value = c.body;
+    _action.textContent = c.action;
+    _answer = c.result;
+    _result.textContent = c.status.isNotEmpty ? c.status : c.result;
+    _copyResult.style.setProperty('display', c.result.isEmpty ? 'none' : '');
+  }
+
+  /// A Home post: who wrote it, its text and code blocks, each copyable.
+  void _showPost(FloatContent c) {
+    _holder.textContent = '';
+    _holder.appendChild(
+      _make<web.HTMLDivElement>('div', c.title)
+        ..style.setProperty('font-weight', '700'),
+    );
+    for (final part in postParts(c.body)) {
+      final block = _make<web.HTMLDivElement>(part.code ? 'pre' : 'div');
+      block.textContent = part.text;
+      _style(block, {
+        'white-space': 'pre-wrap',
+        'overflow-wrap': 'anywhere',
+        'font-size': part.code ? '13px' : '15px',
+        'line-height': '1.55',
+        'margin': '10px 0 6px',
+        if (part.code) ...{
+          'background': '#111418',
+          'color': '#e8eaed',
+          'border-radius': '8px',
+          'padding': '10px 12px',
+          'font-family': 'ui-monospace, Consolas, monospace',
+        },
+      });
+      _holder.appendChild(block);
+      if (part.code) _holder.appendChild(_copyButton(() => part.text));
+    }
+    final all = _copyButton(() => c.body)
+      ..style.setProperty('margin-top', '10px');
+    _holder.appendChild(all);
   }
 
   final web.Window _win;
@@ -122,6 +247,8 @@ class _BrowserPane extends FloatPane {
     _ink = c.ink;
     final body = _win.document.body!;
     _style(body, {'background': c.background, 'color': c.ink});
+    if (c.kind == FloatKind.post) return _showPost(c);
+    if (c.kind == FloatKind.write) return _showWrite(c);
     _bare(_title);
     if (_title.value != c.title) _title.value = c.title;
     final built = _text != null || _rows.isNotEmpty;

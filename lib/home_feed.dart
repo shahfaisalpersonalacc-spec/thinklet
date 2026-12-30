@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'float_views.dart';
+import 'float_window.dart';
+import 'notes/note_float.dart';
 import 'notes/note.dart' show ago;
 import 'theme.dart';
 import 'post_body.dart';
@@ -41,6 +44,9 @@ class HomeFeedState extends State<HomeFeed> {
   final _text = TextEditingController();
   final _code = TextEditingController();
   final _scroll = ScrollController();
+  final _search = TextEditingController();
+  String _query = ''; // the search the wall is showing
+  Timer? _searchDebounce;
   // Keyboard: Enter posts from the message box (Shift+Enter = new line);
   // in the code box Enter is a new line and Ctrl/Cmd+Enter posts.
   late final _textFocus = FocusNode(
@@ -76,6 +82,8 @@ class HomeFeedState extends State<HomeFeed> {
     _text.dispose();
     _code.dispose();
     _scroll.dispose();
+    _search.dispose();
+    _searchDebounce?.cancel();
     _textFocus.dispose();
     _codeFocus.dispose();
     _copyTimer?.cancel();
@@ -108,9 +116,28 @@ class HomeFeedState extends State<HomeFeed> {
     return null;
   }
 
+  /// Typing in the search box: search once the typing pauses.
+  void _onSearch(String text) {
+    setState(() {}); // show / hide the clear button
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      final query = text.trim();
+      if (!mounted || query == _query) return;
+      setState(() {
+        _query = query;
+        _posts = const [];
+        _more = false;
+        _loading = true;
+        _error = null;
+      });
+      _load();
+    });
+  }
+
   Future<void> _load() async {
-    final posts = await _guard(widget.api.posts);
-    if (!mounted) return;
+    final query = _query;
+    final posts = await _guard(() => widget.api.posts(search: query));
+    if (!mounted || query != _query) return; // a newer search replaced this one
     setState(() {
       _loading = false;
       if (posts != null) {
@@ -260,10 +287,14 @@ class HomeFeedState extends State<HomeFeed> {
   Future<void> _loadMore() async {
     if (_loadingMore || _posts.isEmpty) return;
     setState(() => _loadingMore = true);
-    final older = await _guard(() => widget.api.posts(before: _posts.last.at));
+    final query = _query;
+    final older = await _guard(
+      () => widget.api.posts(before: _posts.last.at, search: query),
+    );
     if (!mounted) return;
     setState(() {
       _loadingMore = false;
+      if (query != _query) return; // the search changed meanwhile
       if (older != null) {
         _posts = [..._posts, ...older];
         _more = older.length >= pageSize;
@@ -403,8 +434,11 @@ class HomeFeedState extends State<HomeFeed> {
                 child: Text('Home', style: grotesk(size: 26, spacing: -0.8)),
               ),
             ),
-            Rise(child: _composer()),
-            const SizedBox(height: 18),
+            _searchBox(),
+            const SizedBox(height: 10),
+            // While searching, only the results show.
+            if (_query.isEmpty) Rise(child: _composer()),
+            SizedBox(height: _query.isEmpty ? 18 : 8),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.all(40),
@@ -413,7 +447,11 @@ class HomeFeedState extends State<HomeFeed> {
             else if (_error != null && _posts.isEmpty)
               _message(_error!, color: TC.roseD, retry: true)
             else if (_posts.isEmpty)
-              _message('No posts yet. Be the first to share something.')
+              _message(
+                _query.isEmpty
+                    ? 'No posts yet. Be the first to share something.'
+                    : 'No posts match "$_query".',
+              )
             else ...[
               for (final (i, p) in _posts.indexed)
                 Padding(
@@ -433,7 +471,9 @@ class HomeFeedState extends State<HomeFeed> {
                 Padding(
                   padding: const EdgeInsets.all(20),
                   child: Text(
-                    'That\'s everything from the last 30 days.',
+                    _query.isEmpty
+                        ? 'That\'s everything from the last 30 days.'
+                        : 'No more matches in the last 30 days.',
                     textAlign: TextAlign.center,
                     style: inter(size: 13, color: TC.muted),
                   ),
@@ -444,6 +484,80 @@ class HomeFeedState extends State<HomeFeed> {
       ),
     );
   }
+
+  /// Keeps one post on top of other apps.
+  Future<void> _float(Post p) async {
+    final window = FloatWindow.instance;
+    if (!window.ownPane) {
+      return floatOnTop(
+        context,
+        title: p.author,
+        builder: (_) => SingleChildScrollView(
+          child: PostBody(p.body, collapsedLines: 1 << 20),
+        ),
+      );
+    }
+    NoteFloat.close(); // the browser has one floating window
+    try {
+      // Straight from the tap: nothing may be awaited before this.
+      floatedPost = await window.openPane(
+        FloatContent(
+          kind: FloatKind.post,
+          title: p.author,
+          body: p.body,
+          checklist: false,
+          background: cssColor(TC.card),
+          ink: cssColor(TC.ink),
+          muted: cssColor(TC.muted),
+        ),
+        onEdit: (_, _) {},
+        onClosed: () {},
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Could not open the floating window')),
+      );
+    }
+  }
+
+  Widget _searchBox() => PanelCard(
+    padding: const EdgeInsets.only(left: 14, right: 4),
+    child: SizedBox(
+      height: 46,
+      child: Row(
+        children: [
+          Icon(Icons.search_rounded, size: 20, color: TC.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Semantics(
+              label: 'Search posts',
+              child: TextField(
+                controller: _search,
+                onChanged: _onSearch,
+                maxLength: 100,
+                style: inter(size: 15),
+                cursorColor: TC.berry,
+                decoration: InputDecoration.collapsed(
+                  hintText: 'Search posts or people',
+                  hintStyle: inter(size: 15, color: TC.muted),
+                ).copyWith(counterText: ''),
+              ),
+            ),
+          ),
+          if (_search.text.isNotEmpty)
+            RoundIconButton(
+              icon: Icons.close_rounded,
+              label: 'Clear search',
+              onTap: () {
+                _search.clear();
+                _onSearch('');
+              },
+            ),
+        ],
+      ),
+    ),
+  );
 
   Widget _message(String text, {Color? color, bool retry = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
@@ -684,6 +798,13 @@ class HomeFeedState extends State<HomeFeed> {
                     () => _copy(p),
                     semantics: 'Copy post by ${p.author}',
                   ),
+                  if (FloatWindow.instance.supported)
+                    _action(
+                      'Float',
+                      Icons.picture_in_picture_alt_rounded,
+                      () => _float(p),
+                      semantics: 'Float post by ${p.author}',
+                    ),
                   if (p.canDelete)
                     _action(
                       'Delete',

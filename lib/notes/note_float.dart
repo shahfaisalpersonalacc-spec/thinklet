@@ -36,14 +36,10 @@ class NoteFloat {
     title: n.title,
     body: n.body,
     checklist: n.checklist,
-    background: _css(n.fillValue ?? TC.card),
-    ink: _css(TC.ink),
-    muted: _css(TC.muted),
+    background: cssColor(n.fillValue ?? TC.card),
+    ink: cssColor(TC.ink),
+    muted: cssColor(TC.muted),
   );
-
-  static String _css(Color c) =>
-      'rgb(${(c.r * 255).round()}, ${(c.g * 255).round()}, '
-      '${(c.b * 255).round()})';
 
   /// Call straight from the tap (see [FloatWindow.openPane]).
   static Future<void> open(

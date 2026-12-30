@@ -186,12 +186,14 @@ class FakeBackend {
       case ('GET', 'posts'):
         // Newest first, 50 a page; ?before=<created_at> for older ones.
         final before = q['before'];
+        final search = (q['search'] ?? '').toLowerCase();
         final all = posts.reversed.where(
           (p) =>
-              before == null ||
-              DateTime.parse(
-                p['created_at'] as String,
-              ).isBefore(DateTime.parse(before)),
+              (before == null ||
+                  DateTime.parse(
+                    p['created_at'] as String,
+                  ).isBefore(DateTime.parse(before))) &&
+              '${p['body']}\n${p['author']}'.toLowerCase().contains(search),
         );
         return _json({'posts': all.take(50).toList()});
       case ('POST', 'posts'):
@@ -302,6 +304,15 @@ class FakeNotifier implements Notifier {
   void show(String title, String body, {void Function()? onClick}) =>
       shown.add('$title | $body');
 }
+
+Finder searchBox() => find.byWidgetPredicate(
+  (w) => w is TextField && w.decoration?.hintText == 'Search posts or people',
+);
+
+/// The Home share box's fields (not the search box above it).
+Finder composer() => find.byWidgetPredicate(
+  (w) => w is TextField && w.decoration?.hintText != 'Search posts or people',
+);
 
 void main() {
   late FakeBackend server;
@@ -880,7 +891,7 @@ void main() {
       findsNothing,
     ); // not mine
 
-    await tester.enterText(find.byType(TextField), '  Hello from Thinklet  ');
+    await tester.enterText(composer(), '  Hello from Thinklet  ');
     await settle(tester);
     expect(find.text('19 / 5000'), findsOneWidget);
     await tester.tap(find.text('Share'));
@@ -905,11 +916,8 @@ void main() {
     // block under the message.
     await tester.tap(find.bySemanticsLabel('Code off'));
     await settle(tester);
-    await tester.enterText(find.byType(TextField).at(0), 'Try this:');
-    await tester.enterText(
-      find.byType(TextField).at(1),
-      'curl https://x.dev\n  -d a=1',
-    );
+    await tester.enterText(composer().at(0), 'Try this:');
+    await tester.enterText(composer().at(1), 'curl https://x.dev\n  -d a=1');
     await settle(tester);
     await tester.tap(find.text('Share'));
     await settle(tester);
@@ -931,8 +939,8 @@ void main() {
     await start(tester, signedIn: true);
     await tester.tap(find.bySemanticsLabel('Home'));
     await settle(tester);
-    await tester.tap(find.byType(TextField).first);
-    await tester.enterText(find.byType(TextField).first, 'line one');
+    await tester.tap(composer().first);
+    await tester.enterText(composer().first, 'line one');
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
@@ -945,8 +953,8 @@ void main() {
     // Code box: Enter is a new line; Ctrl+Enter posts.
     await tester.tap(find.bySemanticsLabel('Code off'));
     await settle(tester);
-    await tester.tap(find.byType(TextField).at(1));
-    await tester.enterText(find.byType(TextField).at(1), 'ls -la');
+    await tester.tap(composer().at(1));
+    await tester.enterText(composer().at(1), 'ls -la');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
     expect(server.posts.length, 1);
@@ -963,7 +971,7 @@ void main() {
     await start(tester, signedIn: true);
     await tester.tap(find.bySemanticsLabel('Home'));
     await settle(tester);
-    final box = find.byType(TextField).first;
+    final box = composer().first;
     await tester.tap(box);
     await tester.enterText(box, 'thanks @sa');
     await tester.pump(const Duration(milliseconds: 200)); // search delay
@@ -1166,6 +1174,82 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Move to trash'));
     await settle(tester);
     expect(window.closed, isTrue);
+  });
+
+  testWidgets('Home search shows matching posts, clearing brings all back', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    for (final (id, author, body) in [
+      ('p1', 'sara', 'Use curl for that'),
+      ('p2', 'omar', 'Lunch at noon'),
+    ]) {
+      server.posts.add({
+        'id': id,
+        'author': author,
+        'body': body,
+        'created_at': '2026-12-01T09:00:00.000Z',
+        'mine': false,
+        'can_delete': false,
+      });
+    }
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    expect(find.text('Lunch at noon'), findsOneWidget);
+
+    await tester.enterText(searchBox(), 'CURL');
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(find.text('Use curl for that'), findsOneWidget);
+    expect(find.text('Lunch at noon'), findsNothing);
+
+    await tester.enterText(searchBox(), 'nobody');
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(find.text('No posts match "nobody".'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Clear search'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(find.text('Lunch at noon'), findsOneWidget);
+  });
+
+  testWidgets('float a Home post, or the Write box with its result', (
+    tester,
+  ) async {
+    final window = _FakeBrowserFloat();
+    final before = FloatWindow.instance;
+    FloatWindow.instance = window;
+    addTearDown(() => FloatWindow.instance = before);
+    await start(tester, signedIn: true);
+    server.posts.add({
+      'id': 'p1',
+      'author': 'sara',
+      'body': 'Use curl for that',
+      'created_at': '2026-12-01T09:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    await tester.tap(find.bySemanticsLabel('Home'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Float post by sara'));
+    await settle(tester);
+    expect(window.shown?.kind, FloatKind.post);
+    expect(window.shown?.body, 'Use curl for that');
+
+    await tester.tap(find.bySemanticsLabel('Write'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Float on top'));
+    await settle(tester);
+    expect(window.shown?.kind, FloatKind.write);
+    expect(window.shown?.action, 'Correct');
+
+    // Typed and checked from the little window.
+    window.onEdit!('', 'i has a apple');
+    window.onAction!();
+    await settle(tester);
+    expect(window.shown?.body, 'i has a apple');
+    expect(window.shown?.result, isNotEmpty);
   });
 
   testWidgets('an empty new note is thrown away on close', (tester) async {
@@ -1399,6 +1483,7 @@ class _FakeFloatWindow extends FloatWindow {
 class _FakeBrowserFloat extends FloatWindow implements FloatPane {
   void Function(String title, String body)? onEdit;
   FloatContent? shown;
+  VoidCallback? onAction;
   bool closed = false;
 
   @override
@@ -1418,7 +1503,9 @@ class _FakeBrowserFloat extends FloatWindow implements FloatPane {
     FloatContent content, {
     required void Function(String title, String body) onEdit,
     required VoidCallback onClosed,
+    VoidCallback? onAction,
   }) async {
+    this.onAction = onAction;
     this.onEdit = onEdit;
     shown = content;
     return this;

@@ -295,11 +295,14 @@ class ApiClient {
     await _send('PATCH', 'me', body: {'username': username}),
   );
 
-  Future<List<Post>> posts({DateTime? before}) async {
+  Future<List<Post>> posts({DateTime? before, String search = ''}) async {
     final j = await _send(
       'GET',
       'posts',
-      query: {if (before != null) 'before': before.toUtc().toIso8601String()},
+      query: {
+        if (before != null) 'before': before.toUtc().toIso8601String(),
+        if (search.isNotEmpty) 'search': search,
+      },
     );
     return [
       for (final p in j['posts'] as List)

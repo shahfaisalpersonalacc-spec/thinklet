@@ -13,6 +13,8 @@ import 'api.dart';
 import 'claude_service.dart';
 import 'diff.dart';
 import 'live_sync.dart';
+import 'float_views.dart';
+import 'float_window.dart';
 import 'notes/note_float.dart';
 import 'notify.dart';
 import 'home_feed.dart';
@@ -236,6 +238,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   // the GPU canvas while the tab is hidden; the text box keeps its old cached
   // drawing, so its text vanishes until something forces a redraw.
   int _redrawEpoch = 0;
+
+  // The floating Write box: the browser's little window, or the shrunken
+  // Windows window. Both follow this page's state.
+  FloatPane? _writePane;
+  int _writeFloat = 0;
+  bool _floatedWindow = false;
+  final _changes = ValueNotifier(0);
+
   late final AppLifecycleListener _lifecycle;
   bool _wasHidden = false;
 
@@ -271,6 +281,110 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _changes.value++;
+    _writePane?.show(_writeContent());
+  }
+
+  FloatContent _writeContent() {
+    final translate = _mode == Mode.translate;
+    final checking = _phase == Phase.checking;
+    return FloatContent(
+      kind: FloatKind.write,
+      title: '',
+      body: _input.text,
+      checklist: false,
+      background: cssColor(TC.card),
+      ink: cssColor(TC.ink),
+      muted: cssColor(TC.muted),
+      action: checking
+          ? (translate ? 'Translating…' : 'Checking…')
+          : (translate ? 'Translate to $_lang' : 'Correct'),
+      result: !_hasResult ? '' : (translate ? _translation : _corrected),
+      status: _error ?? '',
+    );
+  }
+
+  /// Keeps the Write box on top of other apps.
+  Future<void> _floatWrite() async {
+    final window = FloatWindow.instance;
+    if (!window.ownPane) {
+      _floatedWindow = true;
+      await floatOnTop(
+        context,
+        title: 'Write',
+        builder: (_) => ListenableBuilder(
+          listenable: _changes,
+          builder: (_, _) => _floatedWrite(),
+        ),
+      );
+      _floatedWindow = false;
+      return;
+    }
+    NoteFloat.close(); // the browser has one floating window
+    final id = ++_writeFloat;
+    try {
+      // Straight from the tap: nothing may be awaited before this.
+      final pane = await window.openPane(
+        _writeContent(),
+        onEdit: (_, body) {
+          if (mounted && id == _writeFloat) _input.text = body;
+        },
+        onClosed: () {
+          if (id == _writeFloat) _writePane = null;
+        },
+        onAction: _run,
+      );
+      if (!mounted || id != _writeFloat) return pane.close();
+      _writePane = pane;
+    } catch (_) {
+      if (mounted) _toast('Could not open the floating window');
+    }
+  }
+
+  /// What the shrunken Windows window shows.
+  Widget _floatedWrite() {
+    final w = _writeContent();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _input,
+            expands: true,
+            maxLines: null,
+            textAlignVertical: TextAlignVertical.top,
+            style: inter(size: 15, height: 1.55),
+            cursorColor: TC.berry,
+            decoration: const InputDecoration.collapsed(
+              hintText: 'Type or paste your text…',
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        PillButton(
+          label: w.action,
+          busy: _phase == Phase.checking,
+          onTap: _run,
+          height: 40,
+        ),
+        if (w.status.isNotEmpty || w.result.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Expanded(
+            child: SingleChildScrollView(
+              child: SelectableText(
+                w.status.isNotEmpty ? w.status : w.result,
+                style: inter(size: 15, height: 1.55),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   /// Rebuild the text box from scratch (same controller, so the text and the
   /// cursor position are kept) after the tab/app becomes visible again.
   void _redrawText() {
@@ -280,6 +394,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   @override
   void dispose() {
     NoteFloat.close(); // signing out
+    floatedPost?.close();
+    _writePane?.close();
+    _changes.dispose();
     _holdTimer?.cancel();
     for (final t in _copyTimers.values) {
       t.cancel();
@@ -410,7 +527,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   /// Back to the login screen, keeping the typed text.
-  void _signOut() => widget.onSignOut?.call(_input.text);
+  void _signOut() {
+    if (_floatedWindow) Navigator.of(context).pop();
+    widget.onSignOut?.call(_input.text);
+  }
 
   void _toast(String text) {
     ScaffoldMessenger.of(context)
@@ -2385,6 +2505,21 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ),
           ),
           if (checking) ScanLine(top: 44, travel: web ? 200 : 120),
+          if (FloatWindow.instance.supported)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                onPressed: _floatWrite,
+                tooltip: 'Float on top',
+                iconSize: 18,
+                color: TC.muted,
+                icon: const Icon(
+                  Icons.picture_in_picture_alt_rounded,
+                  semanticLabel: 'Float on top',
+                ),
+              ),
+            ),
         ],
       ),
     );

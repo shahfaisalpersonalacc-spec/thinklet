@@ -709,3 +709,18 @@ test('notifications: deleting the post removes them', async () => {
   await call(posts, { method: 'DELETE', token: sara.t, query: { id: p.body.post.id } });
   assert.equal((await call(notifications, { token: ali.t })).body.notifications.length, 0);
 });
+
+test('posts: search matches text or author, any capitals, wildcards are literal', async () => {
+  await repo.createPost('s1', 'zara', 'Deploy with CURL today');
+  await repo.createPost('s2', 'omar', 'nothing special, 100% done');
+  const token = (await call(login, {
+    method: 'POST',
+    body: { username: process.env.APP_USERNAME, password: process.env.APP_PASSWORD },
+  })).body.token;
+  const find = async (search) =>
+    (await call(posts, { token, query: { search } })).body.posts.map((p) => p.author);
+  assert.deepEqual(await find('curl'), ['zara']);
+  assert.deepEqual(await find('OMAR'), ['omar']);
+  assert.deepEqual(await find('100%'), ['omar']);
+  assert.deepEqual(await find('zzz-not-there'), []);
+});

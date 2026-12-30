@@ -1,7 +1,7 @@
 // "Float" a note so it stays on top of other apps. The Windows app shrinks its
 // own window ([FloatWindow.enter]); Chrome and Edge on a computer open a
 // separate little window ([FloatWindow.openPane]). Phones can't do either.
-import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import 'float_window_stub.dart'
     if (dart.library.io) 'float_window_io.dart'
@@ -22,6 +22,7 @@ abstract class FloatWindow {
     FloatContent content, {
     required void Function(String title, String body) onEdit,
     required VoidCallback onClosed,
+    VoidCallback? onAction,
   }) => throw UnsupportedError('No floating window here.');
 
   /// Shrinks the window and keeps it on top.
@@ -30,6 +31,14 @@ abstract class FloatWindow {
   /// Puts the window back the way it was before [enter].
   Future<void> exit();
 }
+
+/// A colour as the browser writes it.
+String cssColor(Color c) =>
+    'rgb(${(c.r * 255).round()}, ${(c.g * 255).round()}, '
+    '${(c.b * 255).round()})';
+
+/// A note (editable), a Home post (read only) or the Write box.
+enum FloatKind { note, post, write }
 
 /// What the floating window shows. Colours are CSS colours.
 class FloatContent {
@@ -40,7 +49,17 @@ class FloatContent {
     required this.background,
     required this.ink,
     required this.muted,
+    this.kind = FloatKind.note,
+    this.action = '',
+    this.result = '',
+    this.status = '',
   });
+  final FloatKind kind;
+
+  /// Write box: the button's label, the answer and any error.
+  final String action;
+  final String result;
+  final String status;
   final String title;
   final String body;
   final bool checklist;

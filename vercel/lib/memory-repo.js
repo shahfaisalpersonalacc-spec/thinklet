@@ -199,9 +199,12 @@ export function memoryRepo({ now = () => new Date() } = {}) {
     },
 
     // ------------------------------------------------------------- posts
-    listPosts: async (limit, before) =>
+    listPosts: async (limit, before, search) =>
       posts
         .filter((p) => !before || p.created_at < new Date(before))
+        .filter(
+          (p) => !search || `${p.body}\n${p.author}`.toLowerCase().includes(search.toLowerCase()),
+        )
         .sort((a, b) => b.created_at - a.created_at)
         .slice(0, limit)
         .map((p) => ({ ...p })),
