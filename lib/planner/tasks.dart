@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'art.dart';
+import 'charts.dart';
 import 'editors.dart';
 import 'format.dart';
 import 'models.dart';
@@ -99,16 +100,19 @@ class _TasksPageState extends State<TasksPage> {
           onTap: () =>
               quickAdd(context, _planner, day: _addOn, listId: _list?.id),
         ),
-        builder: (_, width) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _blocks(),
-            const SizedBox(height: gap),
-            _filters(width),
-            const SizedBox(height: gap),
-            if (_board) ..._boardView(width) else ..._listView(width),
-          ],
-        ),
+        builder: (_, width) => CardColumn([
+          _blocks(big: hasSide(width)),
+          _filters(width),
+          if (_board)
+            _boardView(width)
+          else if (hasSide(width))
+            CardColumns(
+              [_listView(width - 340 - gap), _side()],
+              fixed: const [null, 340],
+            )
+          else
+            CardColumn(_listView(width)),
+        ]),
       );
     },
   );
@@ -116,7 +120,7 @@ class _TasksPageState extends State<TasksPage> {
   // --------------------------------------------------------------------- top
 
   /// Three solid blocks with the numbers that matter.
-  Widget _blocks() {
+  Widget _blocks({required bool big}) {
     final late = _store.overdue.length;
     final week = _store.doneSince(weekStart(_store.today)).length;
     return Row(
@@ -134,8 +138,8 @@ class _TasksPageState extends State<TasksPage> {
               radius: 20,
               lift: false,
               child: Container(
-                height: 72,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                height: big ? 92 : 72,
+                padding: EdgeInsets.symmetric(horizontal: big ? 20 : 14),
                 decoration: BoxDecoration(
                   color: Pastel.of(color).vivid,
                   borderRadius: BorderRadius.circular(20),
@@ -148,7 +152,7 @@ class _TasksPageState extends State<TasksPage> {
                       Text(
                         '$n',
                         style: grotesk(
-                          size: 25,
+                          size: big ? 32 : 25,
                           height: 1.15,
                           color: Pastel.ink,
                         ),
@@ -158,7 +162,7 @@ class _TasksPageState extends State<TasksPage> {
                         child: Text(
                           label,
                           style: inter(
-                            size: 12.5,
+                            size: big ? 14 : 12.5,
                             weight: FontWeight.w600,
                             color: const Color(0xC717171F),
                           ),
@@ -255,6 +259,51 @@ class _TasksPageState extends State<TasksPage> {
     );
   }
 
+  /// Beside the list: a month to add things to, and how the week went.
+  List<Widget> _side() {
+    final today = _store.today, monday = weekStart(today);
+    final done = [
+      for (var i = 0; i < 7; i++)
+        _store
+            .doneSince(monday)
+            .where((t) => sameDay(_store.doneDay(t), addDays(monday, i)))
+            .length,
+    ];
+    return [
+      PanelCard(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MonthPicker(
+              day: null,
+              today: today,
+              marks: _store.marksOn,
+              onPick: (d) => quickAdd(context, _planner, day: d),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Pick a day to add a task for it.',
+              textAlign: TextAlign.center,
+              style: inter(size: 12.5, color: TC.muted),
+            ),
+          ],
+        ),
+      ),
+      TitledCard(
+        title: 'Done this week',
+        child: ColumnChart(
+          values: done,
+          label: (i) => weekdayNames[i].substring(0, 1),
+          tip: (i) => '${weekdayNames[i]}: ${count(done[i], 'task')}',
+          idle: 'Tasks done each day',
+          color: 'mint',
+          highlight: today.weekday - 1,
+        ),
+      ),
+    ];
+  }
+
   /// The day of what's added here when it names none, so that it shows up.
   DateTime? get _addOn => switch (_show) {
     'today' => _store.today,
@@ -336,8 +385,8 @@ class _TasksPageState extends State<TasksPage> {
     final cards = [for (final g in groups) _groupCard(g)];
     final empty = open.isEmpty && _show != 'done' || groups.isEmpty;
     return [
-      if (_show != 'done') ...[_add, const SizedBox(height: gap)],
-      if (empty) ...[
+      if (_show != 'done') _add,
+      if (empty)
         PanelCard(
           child: switch (_show) {
             'done' => const EmptyState(
@@ -372,10 +421,8 @@ class _TasksPageState extends State<TasksPage> {
             ),
           },
         ),
-        if (cards.isNotEmpty) const SizedBox(height: gap),
-      ],
       if (width < 880 || cards.length < 2)
-        CardColumn(cards)
+        ...cards
       else
         CardColumns(_balance(cards, groups)),
     ];
@@ -457,7 +504,7 @@ class _TasksPageState extends State<TasksPage> {
 
   // ------------------------------------------------------------------- board
 
-  List<Widget> _boardView(double width) {
+  Widget _boardView(double width) {
     final open = _open;
     final columns = [
       _column(0, 'To do', 'sky', [...open.where((t) => !t.task.doing)]),
@@ -465,27 +512,15 @@ class _TasksPageState extends State<TasksPage> {
       _column(2, 'Done', 'mint', _done),
     ];
     if (width >= 700) {
-      return [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (i, c) in columns.indexed) ...[
-              if (i > 0) const SizedBox(width: gap),
-              Expanded(child: c),
-            ],
-          ],
-        ),
-      ];
+      return EvenRow(space: gap, columns: 3, children: columns);
     }
-    return [
-      SideScroll(
-        side: 0,
-        space: 12,
-        children: [
-          for (final c in columns) SizedBox(width: width * .82, child: c),
-        ],
-      ),
-    ];
+    return SideScroll(
+      side: 0,
+      space: 12,
+      children: [
+        for (final c in columns) SizedBox(width: width * .82, child: c),
+      ],
+    );
   }
 
   /// Puts [t] in column [to].

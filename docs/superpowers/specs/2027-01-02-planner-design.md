@@ -21,6 +21,10 @@ other.
 More opens a sheet with the other pages. On planner pages a round "+" above
 the capsule opens quick add. Ctrl+K (Cmd+K on a Mac) searches everything.
 
+Big screens: a page is never shorter than the window. What's left over goes to
+one card in each column (`FillColumn`, `Grow`), so the columns end at the same
+line. From 1000 px Tasks, Habits and Goals get a second column.
+
 ## Hands on the calendar
 
 - A mouse drags a task or event right away, after a few pixels so that a click

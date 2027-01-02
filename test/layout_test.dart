@@ -53,6 +53,38 @@ void main() {
     await walk(tester, const Size(390, 844));
   });
 
+  testWidgets('what is left of a place goes to the one that grows', (
+    tester,
+  ) async {
+    Future<(double, double)> heights(double min, Widget a, Widget b) async {
+      await tester.pumpWidget(
+        Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: min),
+            child: FillColumn(space: 10, children: [a, b]),
+          ),
+        ),
+      );
+      double of(String key) => tester.getSize(find.byKey(ValueKey(key))).height;
+      return (of('a'), of('b'));
+    }
+
+    Widget a() => ConstrainedBox(
+      key: const ValueKey('a'),
+      constraints: const BoxConstraints(minHeight: 50),
+      child: const SizedBox(width: 20),
+    );
+    Widget b() => ConstrainedBox(
+      key: const ValueKey('b'),
+      constraints: const BoxConstraints(minHeight: 50),
+      child: const SizedBox(width: 20),
+    );
+    expect(await heights(300, a(), b()), (50, 240));
+    expect(await heights(300, Grow(child: a()), b()), (240, 50));
+    expect(await heights(0, a(), b()), (50, 50));
+  });
+
   // Emoji and other scripts get their font after they're first shown.
   testWidgets('a row fits its text when the font comes in late', (
     tester,

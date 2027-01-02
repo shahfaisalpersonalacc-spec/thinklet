@@ -9,6 +9,7 @@ import 'format.dart';
 import 'models.dart';
 import 'page.dart';
 import 'planner.dart';
+import 'rows.dart';
 import 'store.dart';
 import 'ui.dart';
 
@@ -33,8 +34,9 @@ class GoalsPage extends StatelessWidget {
           ..sort((a, b) => (a.due ?? later).compareTo(b.due ?? later));
         final reached = [..._store.goals.where((g) => g.doneAt != null)]
           ..sort((a, b) => b.doneAt!.compareTo(a.doneAt!));
+        final beside = hasSide(width);
         if (open.isEmpty && reached.isEmpty) {
-          return PanelCard(
+          final empty = PanelCard(
             child: EmptyState(
               title: 'What do you want to reach?',
               text:
@@ -51,32 +53,130 @@ class GoalsPage extends StatelessWidget {
               ),
             ),
           );
+          return beside
+              ? CardColumns(
+                  [
+                    [empty],
+                    [_ideas(context)],
+                  ],
+                  fixed: const [null, 340],
+                )
+              : empty;
         }
-        // Side by side, each card as long as it needs to be.
-        final n = ((width + gap) / (340 + gap)).floor().clamp(1, 4);
-        final cards = [
-          for (final g in open)
-            GoalCard(key: ValueKey(g.id), planner: planner, goal: g),
-          DashedBox(
-            text: 'New goal',
-            height: 92,
-            radius: 24,
-            onTap: () => editGoal(context, planner),
+        final own = beside ? width - 340 - gap : width;
+        // The place for a new one is as big as what's left of the page.
+        final main = [
+          if (open.isNotEmpty)
+            CardGrid(
+              width: own,
+              min: 340,
+              max: open.length.clamp(1, 4),
+              children: [
+                for (final g in open)
+                  GoalCard(key: ValueKey(g.id), planner: planner, goal: g),
+              ],
+            ),
+          Grow(
+            child: DashedBox(
+              text: 'New goal',
+              height: 92,
+              radius: 24,
+              onTap: () => editGoal(context, planner),
+            ),
           ),
         ];
-        return CardColumn([
-          if (n == 1)
-            CardColumn(cards)
-          else
-            CardColumns([
-              for (var c = 0; c < n; c++)
-                [for (var i = c; i < cards.length; i += n) cards[i]],
-            ]),
-          if (reached.isNotEmpty) _reached(context, reached),
-        ]);
+        if (!beside) {
+          return CardColumn([
+            ...main,
+            if (reached.isNotEmpty) _reached(context, reached),
+          ]);
+        }
+        return CardColumns(
+          [
+            main,
+            [
+              _sum(open, reached),
+              if (reached.isNotEmpty) _reached(context, reached),
+              _ideas(context),
+            ],
+          ],
+          fixed: const [null, 340],
+        );
       },
     ),
   );
+
+  /// All goals in two lines.
+  Widget _sum(List<Goal> open, List<Goal> reached) {
+    var all = (done: 0, of: 0);
+    for (final g in open) {
+      final s = _store.goalScore(g);
+      all = (done: all.done + s.done, of: all.of + s.of);
+    }
+    return NightCard(
+      padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  open.isEmpty
+                      ? 'All reached!'
+                      : '${count(open.length, 'goal')} on the way',
+                  style: grotesk(size: 20, height: 1.3, color: NightCard.text),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if (all.of > 0) '${all.done} of ${all.of} steps taken.',
+                    if (reached.isNotEmpty) '${reached.length} reached.',
+                    if (all.of == 0 && reached.isEmpty)
+                      'Break one into steps to get going.',
+                  ].join(' '),
+                  style: inter(
+                    size: 13.5,
+                    height: 1.45,
+                    color: NightCard.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Mascot(size: 96, mood: Mood.happy, prop: Prop.flag),
+        ],
+      ),
+    );
+  }
+
+  Widget _ideas(BuildContext context) {
+    final have = {for (final g in _store.goals) g.title.trim().toLowerCase()};
+    return TitledCard(
+      title: 'Ideas',
+      child: IdeaRows([
+        for (final (title, emoji, color) in const [
+          ('Read 12 books this year', '📚', 'butter'),
+          ('Save for something big', '💰', 'mint'),
+          ('Get fit', '💪', 'peach'),
+          ('Learn a new skill', '🧠', 'lilac'),
+          ('Finish a project', '🚀', 'sky'),
+          ('Plan a trip', '✈️', 'pink'),
+        ])
+          if (!have.contains(title.toLowerCase()))
+            (
+              name: title,
+              emoji: emoji,
+              color: color,
+              onTap: () => editGoal(
+                context,
+                planner,
+                start: {'title': title, 'emoji': emoji, 'color': color},
+              ),
+            ),
+      ]),
+    );
+  }
 
   Widget _reached(BuildContext context, List<Goal> goals) => TitledCard(
     title: 'Reached',

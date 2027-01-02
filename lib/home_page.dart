@@ -1711,9 +1711,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           child: Rise(
             delay: const Duration(milliseconds: 180),
             child: fit
-                ? SingleChildScrollView(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: right,
+                ? LayoutBuilder(
+                    // With no result yet, its place is as high as the text box.
+                    builder: (_, c) => SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: c.maxHeight),
+                        child: _hinting ? _hint() : right,
+                      ),
+                    ),
                   )
                 : right,
           ),
@@ -3000,6 +3005,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   // ---------------------------------------------------------------- results
 
+  /// Whether there's nothing to show yet.
+  bool get _hinting => _phase == Phase.idle && _error == null && !_toneOpen;
+
   List<Widget> _results({required bool web, double gap = 0}) {
     final translate = _mode == Mode.translate;
     final out = <Widget>[];
@@ -3011,9 +3019,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (_error != null) add(_errorCard());
     // Phone: no idle hint or "Reading…" line; the button and the scan line
     // on the text box already show what is happening.
-    if (web && _phase == Phase.idle && _error == null && !_toneOpen) {
-      add(_hint(web: web));
-    }
+    if (web && _hinting) add(_hint());
     if (web && _phase == Phase.checking) add(_status(web: web));
     // On phones the finished card lives in the text box's slot instead.
     if (web && _phase == Phase.done && translate) {
@@ -3060,7 +3066,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _hint({required bool web}) {
+  Widget _hint() {
     final translate = _mode == Mode.translate;
     return CustomPaint(
       painter: DashPainter(TC.veil2, radius: 24),
@@ -3077,7 +3083,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     'the style you need.',
           prop: Prop.pencil,
           color: translate ? 'sky' : 'lilac',
-          size: 116,
+          size: 150,
         ),
       ),
     );

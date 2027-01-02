@@ -13,6 +13,7 @@ import 'format.dart';
 import 'models.dart';
 import 'page.dart';
 import 'planner.dart';
+import 'rows.dart';
 import 'store.dart';
 import 'ui.dart';
 
@@ -37,7 +38,12 @@ class HabitsPage extends StatelessWidget {
         final now = [...habits.where((h) => h.isOn(today))];
         final resting = [...habits.where((h) => !h.isOn(today))];
         final paused = [..._store.allHabits.where((h) => h.archived)];
-        return CardColumn([
+        final beside = hasSide(width);
+        final ideas = habits.length < 5 || beside
+            ? _ideas(context, rows: beside)
+            : null;
+        final own = beside ? width - 340 - gap : width;
+        final cards = [
           if (habits.isEmpty)
             PanelCard(
               child: EmptyState(
@@ -59,9 +65,10 @@ class HabitsPage extends StatelessWidget {
             _tiles(habits),
           if (now.isNotEmpty)
             CardGrid(
-              width: width,
+              width: own,
               min: 310,
               max: 4,
+              lastWide: true,
               children: [
                 for (final h in now) HabitCard(planner: planner, habit: h),
                 DashedBox(
@@ -75,7 +82,7 @@ class HabitsPage extends StatelessWidget {
           if (resting.isNotEmpty) ...[
             _heading('Not today'),
             CardGrid(
-              width: width,
+              width: own,
               min: 310,
               max: 4,
               children: [
@@ -89,9 +96,12 @@ class HabitsPage extends StatelessWidget {
               radius: 22,
               onTap: () => editHabit(context, planner),
             ),
-          if (habits.length < 5) _ideas(context),
-          if (paused.isNotEmpty) _paused(paused),
-        ]);
+          if (width >= 700 && habits.isNotEmpty) Grow(child: _lately()),
+        ];
+        final more = [?ideas, if (paused.isNotEmpty) _paused(paused)];
+        return beside && more.isNotEmpty
+            ? CardColumns([cards, more], fixed: const [null, 340])
+            : CardColumn([...cards, ...more]);
       },
     ),
   );
@@ -145,7 +155,32 @@ class HabitsPage extends StatelessWidget {
     );
   }
 
-  Widget _ideas(BuildContext context) {
+  /// How many habits were kept on each of the last days.
+  Widget _lately() {
+    const n = 21;
+    final first = addDays(_store.today, 1 - n);
+    final days = [
+      for (var i = 0; i < n; i++)
+        _store.allHabits.where((h) => h.doneOn(addDays(first, i))).length,
+    ];
+    String day(int i) =>
+        '${shortWeekday(addDays(first, i))} '
+        '${shortDate(addDays(first, i), _store.today)}';
+    return TitledCard(
+      title: 'The last three weeks',
+      child: ColumnChart(
+        values: days,
+        label: (i) => '${addDays(first, i).day}',
+        tip: (i) => '${day(i)}: ${count(days[i], 'habit')} kept',
+        idle: 'Habits kept each day',
+        color: 'mint',
+        highlight: n - 1,
+      ),
+    );
+  }
+
+  /// [rows]: under each other, where there's the height for it.
+  Widget? _ideas(BuildContext context, {required bool rows}) {
     final have = {
       for (final h in _store.allHabits) h.name.trim().toLowerCase(),
     };
@@ -153,7 +188,21 @@ class HabitsPage extends StatelessWidget {
       for (final x in habitIdeas)
         if (!have.contains((x['name'] as String).toLowerCase())) x,
     ];
-    if (ideas.isEmpty) return const SizedBox.shrink();
+    if (ideas.isEmpty) return null;
+    if (rows) {
+      return TitledCard(
+        title: 'Ideas',
+        child: IdeaRows([
+          for (final x in ideas.take(9))
+            (
+              name: x['name'] as String,
+              emoji: x['emoji'] as String,
+              color: x['color'] as String,
+              onTap: () => editHabit(context, planner, start: x),
+            ),
+        ]),
+      );
+    }
     return TitledCard(
       title: 'Ideas',
       child: Wrap(

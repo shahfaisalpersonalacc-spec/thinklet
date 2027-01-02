@@ -217,8 +217,7 @@ class _CalendarPageState extends State<CalendarPage> {
         size: 34,
         onTap: () => quickAdd(context, _planner, day: day),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: FillColumn(
         children: [
           if (some) DayPath(planner: _planner, day: day),
           if (some && free.isNotEmpty) const SizedBox(height: 6),
@@ -238,7 +237,9 @@ class _CalendarPageState extends State<CalendarPage> {
                       'Nothing planned',
                       style: inter(size: 13.5, color: TC.muted),
                     ),
-                  ),
+                  )
+          else
+            const Grow(child: SizedBox()), // the rows stay together
         ],
       ),
     );
@@ -329,34 +330,24 @@ class _CalendarPageState extends State<CalendarPage> {
                   const SizedBox(width: gap),
                   SizedBox(
                     width: 310,
-                    child: ScrollConfiguration(
-                      behavior: ScrollConfiguration.of(
-                        context,
-                      ).copyWith(scrollbars: false),
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.only(bottom: widget.bottom),
-                        child: CardColumn([
-                          if (_view == CalendarView.month)
-                            _agenda(_day, add: true)
-                          else ...[
-                            PanelCard(
-                              padding: const EdgeInsets.fromLTRB(
-                                14,
-                                12,
-                                14,
-                                10,
-                              ),
-                              child: MonthPicker(
-                                day: _day,
-                                today: _store.today,
-                                marks: _store.marksOn,
-                                onPick: _open,
-                              ),
+                    child: FillScroll(
+                      bottom: widget.bottom,
+                      child: CardColumn([
+                        if (_view == CalendarView.month)
+                          _agenda(_day, add: true)
+                        else ...[
+                          PanelCard(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                            child: MonthPicker(
+                              day: _day,
+                              today: _store.today,
+                              marks: _store.marksOn,
+                              onPick: _open,
                             ),
-                            _toPlace(),
-                          ],
-                        ]),
-                      ),
+                          ),
+                          _toPlace(),
+                        ],
+                      ]),
                     ),
                   ),
                 ],

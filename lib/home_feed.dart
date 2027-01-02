@@ -9,7 +9,8 @@ import 'float_window.dart';
 import 'notes/note_float.dart';
 import 'notes/note.dart' show ago;
 import 'planner/art.dart';
-import 'planner/ui.dart' show EmptyState;
+import 'planner/page.dart' show FillScroll;
+import 'planner/ui.dart' show EmptyState, FillColumn;
 import 'theme.dart';
 import 'post_body.dart';
 import 'widgets/common.dart';
@@ -430,19 +431,14 @@ class HomeFeedState extends State<HomeFeed> {
           const SizedBox(width: 14),
           SizedBox(
             width: 380,
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(
-                context,
-              ).copyWith(scrollbars: false),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.only(bottom: 24),
-                child: Column(
-                  children: [
-                    Rise(child: _composer()),
-                    const SizedBox(height: 14),
-                    _tips(),
-                  ],
-                ),
+            child: FillScroll(
+              bottom: 20,
+              child: FillColumn(
+                space: 14,
+                children: [
+                  Rise(child: _composer()),
+                  _tips(),
+                ],
               ),
             ),
           ),
@@ -452,8 +448,16 @@ class HomeFeedState extends State<HomeFeed> {
   );
 
   /// What the wall can do, under the share box on wide screens.
-  Widget _tips() {
+  Widget _tips() =>
+      LayoutBuilder(builder: (_, c) => _tipsCard(tall: c.minHeight > 440));
+
+  /// [tall]: with room for a big mascot under the tips.
+  Widget _tipsCard({required bool tall}) {
     final tone = Pastel.of('lilac');
+    Widget tips(List<Widget> children) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
@@ -461,57 +465,100 @@ class HomeFeedState extends State<HomeFeed> {
         color: tone.soft,
         borderRadius: BorderRadius.circular(24),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: FillColumn(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Good to know',
-                  style: grotesk(size: 17, color: Pastel.ink),
+          tips([
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Good to know',
+                    style: grotesk(size: 17, color: Pastel.ink),
+                  ),
+                ),
+                if (!tall) const Mascot(size: 64, prop: Prop.flag),
+              ],
+            ),
+            for (final (icon, text) in const [
+              (
+                Icons.alternate_email_rounded,
+                'Type @ to mention someone. They get a notification.',
+              ),
+              (
+                Icons.code_rounded,
+                'Turn on Code to share a snippet or a curl command.',
+              ),
+              (
+                Icons.bookmark_add_outlined,
+                'Posts go after 30 days. Save one to keep it in Notes.',
+              ),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(icon, size: 18, color: tone.deep),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        text,
+                        style: inter(
+                          size: 13.5,
+                          height: 1.4,
+                          color: tone.muted,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const Mascot(size: 64, prop: Prop.flag),
-            ],
-          ),
-          for (final (icon, text) in const [
-            (
-              Icons.alternate_email_rounded,
-              'Type @ to mention someone. They get a notification.',
-            ),
-            (
-              Icons.code_rounded,
-              'Turn on Code to share a snippet or a curl command.',
-            ),
-            (
-              Icons.bookmark_add_outlined,
-              'Posts go after 30 days. Save one to keep it in Notes.',
-            ),
-          ])
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(icon, size: 18, color: tone.deep),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      text,
-                      style: inter(size: 13.5, height: 1.4, color: tone.muted),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          ]),
+          if (tall) const Center(child: Mascot(size: 190, prop: Prop.flag)),
         ],
       ),
     );
   }
 
+  /// Under the last post: what's left of the page, so that one or two posts
+  /// don't look lost.
+  Widget _end() => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: CustomPaint(
+      painter: DashPainter(TC.veil2, radius: 24),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Mascot(size: 130, prop: Prop.pencil, color: 'mint'),
+            const SizedBox(height: 14),
+            Text(
+              'That\'s everything from the last 30 days.',
+              textAlign: TextAlign.center,
+              style: inter(size: 15, weight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Share something: a tip, a question or a bit of code.',
+              textAlign: TextAlign.center,
+              style: inter(size: 14, color: TC.muted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   /// The posts, newest first. [beside]: the share box has its own column.
   Widget _wall({required bool beside}) {
+    final ends =
+        beside &&
+        _query.isEmpty &&
+        _posts.isNotEmpty &&
+        !_loading &&
+        !_more &&
+        !_loadingMore;
     return RefreshIndicator(
       color: TC.berry,
       onRefresh: _load,
@@ -533,7 +580,9 @@ class HomeFeedState extends State<HomeFeed> {
               ),
             ),
             SliverPadding(
-              padding: EdgeInsets.only(bottom: 24 + widget.bottomInset),
+              padding: EdgeInsets.only(
+                bottom: ends ? 0 : 24 + widget.bottomInset,
+              ),
               sliver: SliverList.list(
                 children: [
                   // While searching, only the results show.
@@ -573,7 +622,7 @@ class HomeFeedState extends State<HomeFeed> {
                         padding: EdgeInsets.all(20),
                         child: Center(child: Loader()),
                       )
-                    else
+                    else if (!beside || _query.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.all(20),
                         child: Text(
@@ -588,6 +637,7 @@ class HomeFeedState extends State<HomeFeed> {
                 ],
               ),
             ),
+            if (ends) SliverFillRemaining(hasScrollBody: false, child: _end()),
           ],
         ),
       ),

@@ -52,8 +52,8 @@ class TitledCard extends StatelessWidget {
     padding: bleed
         ? EdgeInsets.only(top: padding.top, bottom: padding.bottom)
         : padding,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // In a card higher than it needs to be, [child] gets the extra room.
+    child: FillColumn(
       children: [
         Padding(
           padding: bleed
@@ -81,6 +81,96 @@ class TitledCard extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Things under each other. When the place is higher than they are, one of
+/// them gets the rest: the one in a [Grow], else the last.
+class FillColumn extends MultiChildRenderObjectWidget {
+  const FillColumn({super.key, this.space = 0, required super.children});
+  final double space;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFillColumn(space);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderFillColumn).space = space;
+}
+
+/// Marks the one of a [FillColumn] that takes the room that's left.
+class Grow extends ParentDataWidget<_FillData> {
+  const Grow({super.key, required super.child});
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _FillData;
+    if (data.grows) return;
+    data.grows = true;
+    renderObject.parent?.markNeedsLayout();
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => FillColumn;
+}
+
+class _FillData extends ContainerBoxParentData<RenderBox> {
+  bool grows = false;
+}
+
+class _RenderFillColumn extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _FillData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _FillData> {
+  _RenderFillColumn(this._space);
+  double _space;
+
+  set space(double to) {
+    if (to == _space) return;
+    _space = to;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _FillData) child.parentData = _FillData();
+  }
+
+  @override
+  void performLayout() {
+    final own = BoxConstraints.tightFor(width: constraints.maxWidth);
+    var height = -_space;
+    RenderBox? grows;
+    for (var c = firstChild; c != null; c = childAfter(c)) {
+      c.layout(own, parentUsesSize: true);
+      height += c.size.height + _space;
+      if ((c.parentData! as _FillData).grows) grows = c;
+    }
+    grows ??= lastChild;
+    final left = constraints.minHeight - height;
+    if (grows != null && left > 0) {
+      grows.layout(
+        own.copyWith(minHeight: grows.size.height + left),
+        parentUsesSize: true,
+      );
+    }
+    var y = 0.0;
+    for (var c = firstChild; c != null; c = childAfter(c)) {
+      (c.parentData! as _FillData).offset = Offset(0, y);
+      y += c.size.height + _space;
+    }
+    size = constraints.constrain(
+      Size(constraints.maxWidth, math.max(0, y - _space)),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 /// A row that scrolls sideways when it's too long, up to the edges of a card
@@ -111,7 +201,8 @@ class SideScroll extends StatelessWidget {
 }
 
 /// Boxes side by side, all as high as the highest: as wide as they want to
-/// be, or with a width for so many [columns].
+/// be, or with a width for so many [columns]. With [shares] each gets its part
+/// of the width, or a fixed one where [fixed] has it.
 ///
 /// It looks at how high they really turn out. What IntrinsicHeight expects
 /// stays wrong when the font of an emoji or of another script comes in late.
@@ -120,18 +211,22 @@ class EvenRow extends MultiChildRenderObjectWidget {
     super.key,
     required this.space,
     this.columns,
+    this.shares,
+    this.fixed,
     required super.children,
   });
   final double space;
   final int? columns;
+  final List<int>? shares;
+  final List<double?>? fixed;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderEvenRow(space, columns);
+      _RenderEvenRow(space, columns, shares, fixed);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
-      (renderObject as _RenderEvenRow).change(space, columns);
+      (renderObject as _RenderEvenRow).change(space, columns, shares, fixed);
 }
 
 class _EvenRowData extends ContainerBoxParentData<RenderBox> {}
@@ -140,15 +235,45 @@ class _RenderEvenRow extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _EvenRowData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _EvenRowData> {
-  _RenderEvenRow(this._space, this._columns);
+  _RenderEvenRow(this._space, this._columns, this._shares, this._fixed);
   double _space;
   int? _columns;
+  List<int>? _shares;
+  List<double?>? _fixed;
 
-  void change(double space, int? columns) {
-    if (space == _space && columns == _columns) return;
+  void change(
+    double space,
+    int? columns,
+    List<int>? shares,
+    List<double?>? fixed,
+  ) {
+    if (space == _space &&
+        columns == _columns &&
+        listEquals(shares, _shares) &&
+        listEquals(fixed, _fixed)) {
+      return;
+    }
     _space = space;
     _columns = columns;
+    _shares = shares;
+    _fixed = fixed;
     markNeedsLayout();
+  }
+
+  /// The width of each child; null: as wide as it wants to be.
+  double? Function(int i) get _widths {
+    if (_columns case final n?) {
+      final each = (constraints.maxWidth - _space * (n - 1)) / n;
+      return (_) => each;
+    }
+    final shares = _shares;
+    if (shares == null) return (_) => null;
+    var left = constraints.maxWidth - _space * (childCount - 1), parts = 0;
+    for (var i = 0; i < childCount; i++) {
+      final w = _fixed?[i];
+      w == null ? parts += shares[i] : left -= w;
+    }
+    return (i) => _fixed?[i] ?? left * shares[i] / parts;
   }
 
   @override
@@ -158,28 +283,29 @@ class _RenderEvenRow extends RenderBox
 
   @override
   void performLayout() {
-    final width = switch (_columns) {
-      final n? => (constraints.maxWidth - _space * (n - 1)) / n,
-      null => null,
-    };
-    var height = 0.0, x = 0.0;
-    final alone = BoxConstraints.tightFor(width: width);
+    final width = _widths;
+    final free = _columns == null && _shares == null;
+    var height = constraints.minHeight, x = 0.0, i = 0;
     for (var c = firstChild; c != null; c = childAfter(c)) {
-      c.layout(alone, parentUsesSize: true);
+      c.layout(
+        BoxConstraints.tightFor(width: width(i++)),
+        parentUsesSize: true,
+      );
       height = math.max(height, c.size.height);
     }
+    i = 0;
     for (var c = firstChild; c != null; c = childAfter(c)) {
       (c.parentData! as _EvenRowData).offset = Offset(x, 0);
       x += c.size.width + _space;
       // As high as the others at least, and no fixed size: then this row also
       // hears of it when something in a child grows or shrinks.
-      c.layout(alone.copyWith(minHeight: height), parentUsesSize: true);
+      c.layout(
+        BoxConstraints.tightFor(width: width(i++)).copyWith(minHeight: height),
+        parentUsesSize: true,
+      );
     }
     size = constraints.constrain(
-      Size(
-        width == null ? math.max(0, x - _space) : constraints.maxWidth,
-        height,
-      ),
+      Size(free ? math.max(0, x - _space) : constraints.maxWidth, height),
     );
   }
 
@@ -417,10 +543,28 @@ class EmptyState extends StatelessWidget {
   final Widget? action;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => LayoutBuilder(
+    // In a big empty card everything is bigger.
+    builder: (context, c) {
+      final big = c.minHeight > 420 && c.maxWidth > 420;
+      // In a card longer than the window, the middle would be out of sight.
+      final window = MediaQuery.sizeOf(context).height - 320;
+      if (c.minHeight <= window || window < 260) return _build(big);
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: window),
+          child: _build(big && window > 420),
+        ),
+      );
+    },
+  );
+
+  Widget _build(bool big) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
     child: Column(
       mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         CustomPaint(
           painter: HaloPainter(
@@ -430,22 +574,27 @@ class EmptyState extends StatelessWidget {
           ),
           child: Padding(
             padding: const EdgeInsets.all(6),
-            child: Mascot(size: size, mood: mood, prop: prop, color: color),
+            child: Mascot(
+              size: big ? 210 : size,
+              mood: mood,
+              prop: prop,
+              color: color,
+            ),
           ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: big ? 20 : 12),
         Text(
           title,
           textAlign: TextAlign.center,
-          style: grotesk(size: 17, height: 1.3),
+          style: grotesk(size: big ? 25 : 17, height: 1.3),
         ),
-        const SizedBox(height: 4),
+        SizedBox(height: big ? 6 : 4),
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 340),
+          constraints: BoxConstraints(maxWidth: big ? 420 : 340),
           child: Text(
             text,
             textAlign: TextAlign.center,
-            style: inter(size: 14, height: 1.45, color: TC.muted),
+            style: inter(size: big ? 16 : 14, height: 1.45, color: TC.muted),
           ),
         ),
         if (action != null) ...[const SizedBox(height: 14), action!],

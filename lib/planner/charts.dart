@@ -291,6 +291,14 @@ class _ColumnChartState extends State<ColumnChart> {
   @override
   Widget build(BuildContext context) {
     final top = widget.top ?? _ceiling(widget.values.fold(0, math.max));
+    // It grows with a card that's higher than it needs to be.
+    return LayoutBuilder(
+      builder: (_, c) =>
+          _build(top, math.max(widget.height, math.min(c.minHeight - 30, 560))),
+    );
+  }
+
+  Widget _build(int top, double height) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -320,7 +328,7 @@ class _ColumnChartState extends State<ColumnChart> {
                   duration: const Duration(milliseconds: 500),
                   curve: easeRise,
                   builder: (_, grown, _) => CustomPaint(
-                    size: Size(c.maxWidth, widget.height),
+                    size: Size(c.maxWidth, height),
                     painter: _ColumnPainter(
                       values: widget.values,
                       top: top,
@@ -398,14 +406,23 @@ class _ColumnPainter extends CustomPainter {
       if (label(i) case final text?) {
         _write(canvas, text, Offset(x, floor + 5), middle: true);
       }
+      final edge = Radius.circular(math.min(width / 2, 6));
+      // A faint place for each bar: a chart with few of them isn't a blank.
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          Rect.fromLTRB(x - width / 2, _over, x + width / 2, floor),
+          topLeft: edge,
+          topRight: edge,
+        ),
+        Paint()..color = TC.line.withValues(alpha: TC.line.a * .5),
+      );
       if (v <= 0) continue;
       final h = math.max(high * v / top * grown, 2.0);
-      final r = Radius.circular(math.min(width / 2, 6));
       canvas.drawRRect(
         RRect.fromRectAndCorners(
           Rect.fromLTRB(x - width / 2, floor - h, x + width / 2, floor),
-          topLeft: r,
-          topRight: r,
+          topLeft: edge,
+          topRight: edge,
         ),
         Paint()..color = dim && i != at ? color.withValues(alpha: .45) : color,
       );

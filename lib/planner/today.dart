@@ -82,7 +82,7 @@ class _TodayPageState extends State<TodayPage> {
         }
         final left = [
           if (_store.isEmpty) _welcome() else _tiles(),
-          _tasks(),
+          Grow(child: _tasks()),
           ?claude,
         ];
         if (width < 1040) {
@@ -90,14 +90,19 @@ class _TodayPageState extends State<TodayPage> {
             strip,
             CardColumns([
               [...left, if (coming.isNotEmpty) _coming(coming)],
-              [_progress(tall: true), _habits(), _schedule(), _focus()],
+              [
+                _progress(tall: true),
+                _habits(),
+                Grow(child: _schedule()),
+                _focus(),
+              ],
             ]),
           ]);
         }
         return CardColumns(
           [
             left,
-            [_progress(tall: true), _habits(), _focus()],
+            [_progress(tall: true), Grow(child: _habits()), _focus()],
             [
               PanelCard(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
@@ -109,7 +114,7 @@ class _TodayPageState extends State<TodayPage> {
                   onPick: _pick,
                 ),
               ),
-              _schedule(),
+              Grow(child: _schedule()),
               if (coming.isNotEmpty) _coming(coming),
             ],
           ],
@@ -455,8 +460,7 @@ class _TodayPageState extends State<TodayPage> {
           ? "Today's tasks"
           : 'Tasks, ${midDayLabel(_day, _store.today)}',
       action: TextLink('See all', onTap: () => _planner.go(AppTab.tasks)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: FillColumn(
         children: [
           QuickAddField(planner: _planner, day: _day),
           const SizedBox(height: 6),
@@ -511,7 +515,9 @@ class _TodayPageState extends State<TodayPage> {
               mood: Mood.calm,
               prop: Prop.pencil,
               color: 'mint',
-            ),
+            )
+          else
+            const Grow(child: SizedBox()), // the rows stay together
         ],
       ),
     );
@@ -544,7 +550,12 @@ class _TodayPageState extends State<TodayPage> {
                     for (final h in habits)
                       SizedBox(
                         width: room < 50 ? 62 : math.min(room, 140),
-                        child: HabitBar(store: _store, habit: h, day: _day),
+                        child: HabitBar(
+                          store: _store,
+                          habit: h,
+                          day: _day,
+                          height: math.max(150, c.minHeight - 46),
+                        ),
                       ),
                   ],
                 );

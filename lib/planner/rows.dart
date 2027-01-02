@@ -784,3 +784,43 @@ class HabitBar extends StatelessWidget {
     );
   }
 }
+
+/// Things to start from, each on a line of its own.
+class IdeaRows extends StatelessWidget {
+  const IdeaRows(this.ideas, {super.key});
+  final List<({String name, String emoji, String color, VoidCallback onTap})>
+  ideas;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (final x in ideas)
+        Pressable(
+          onTap: x.onTap,
+          label: x.name,
+          radius: 16,
+          lift: false,
+          pressScale: .985,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              children: [
+                EmojiTile(x.emoji, color: x.color, size: 38),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    x.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: inter(size: 14.5, weight: FontWeight.w600),
+                  ),
+                ),
+                Icon(Icons.add_rounded, size: 20, color: TC.muted),
+                const SizedBox(width: 4),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+}

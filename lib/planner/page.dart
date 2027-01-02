@@ -1,5 +1,7 @@
 // What the planner's pages have in common: loading, scrolling and columns.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
@@ -82,8 +84,12 @@ class _OfflineLine extends StatelessWidget {
 /// The space beside a page's content.
 double pageSide(double width) => width < 600 ? 14 : 22;
 
+/// Whether there's room for a column beside a page's own content.
+bool hasSide(double width) => width >= 1000;
+
 /// A page that scrolls as one, with pull to refresh. [builder] gets the width
-/// there is for its content.
+/// there is for its content. On wide screens the content is at least as high
+/// as the page (see [FillColumn]), so that little in it doesn't look lost.
 class PageScroll extends StatelessWidget {
   const PageScroll({
     super.key,
@@ -106,6 +112,8 @@ class PageScroll extends StatelessWidget {
     child: LayoutBuilder(
       builder: (context, c) {
         final side = pageSide(c.maxWidth);
+        final under = bottom + (WithAdd.shown(add, bottom) ? WithAdd.room : 0);
+        final fills = c.maxWidth >= 700 && !isPhone(context);
         return ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: RefreshIndicator(
@@ -114,17 +122,40 @@ class PageScroll extends StatelessWidget {
               key: PageStorageKey('planner $name'),
               physics: const AlwaysScrollableScrollPhysics(),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: EdgeInsets.fromLTRB(
-                side,
-                4,
-                side,
-                bottom + (WithAdd.shown(add, bottom) ? WithAdd.room : 0),
+              padding: EdgeInsets.fromLTRB(side, 4, side, under),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: fills ? math.max(0, c.maxHeight - 4 - under) : 0,
+                ),
+                child: builder(context, c.maxWidth - side * 2),
               ),
-              child: builder(context, c.maxWidth - side * 2),
             ),
           ),
         );
       },
+    ),
+  );
+}
+
+/// Scrolls without a bar. What's in it is at least as high as the place.
+class FillScroll extends StatelessWidget {
+  const FillScroll({super.key, this.bottom = 0, required this.child});
+  final double bottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) => ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(0, c.maxHeight - bottom),
+          ),
+          child: child,
+        ),
+      ),
     ),
   );
 }
@@ -216,26 +247,17 @@ class _WithAddState extends State<WithAdd> {
   );
 }
 
-/// Cards under each other.
+/// Cards under each other. See [FillColumn] for which one grows.
 class CardColumn extends StatelessWidget {
   const CardColumn(this.cards, {super.key});
   final List<Widget> cards;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (final (i, c) in cards.indexed) ...[
-        if (i > 0) const SizedBox(height: gap),
-        c,
-      ],
-    ],
-  );
+  Widget build(BuildContext context) => FillColumn(space: gap, children: cards);
 }
 
-/// Columns beside each other. A column's width is a share of what's left, or
-/// fixed when [fixed] gives one for it.
+/// Columns beside each other, all ending at the same line. A column's width is
+/// a share of what's left, or fixed when [fixed] gives one for it.
 class CardColumns extends StatelessWidget {
   const CardColumns(this.columns, {super.key, this.shares, this.fixed});
   final List<List<Widget>> columns;
@@ -243,22 +265,17 @@ class CardColumns extends StatelessWidget {
   final List<double?>? fixed;
 
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (final (i, cards) in columns.indexed) ...[
-        if (i > 0) const SizedBox(width: gap),
-        if (fixed?[i] case final w?)
-          SizedBox(width: w, child: CardColumn(cards))
-        else
-          Expanded(flex: shares?[i] ?? 1, child: CardColumn(cards)),
-      ],
-    ],
+  Widget build(BuildContext context) => EvenRow(
+    space: gap,
+    shares: shares ?? List.filled(columns.length, 1),
+    fixed: fixed,
+    children: [for (final cards in columns) CardColumn(cards)],
   );
 }
 
 /// Boxes of the same width side by side, as many as fit at [min] wide, and
-/// the same height within a row.
+/// the same height within a row. With [lastWide] the last one takes what's
+/// left of its row.
 class CardGrid extends StatelessWidget {
   const CardGrid({
     super.key,
@@ -266,7 +283,9 @@ class CardGrid extends StatelessWidget {
     required this.min,
     required this.children,
     this.max = 6,
+    this.lastWide = false,
   });
+  final bool lastWide;
   final double width, min;
   final int max; // columns
   final List<Widget> children;
@@ -274,16 +293,26 @@ class CardGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = ((width + gap) / (min + gap)).floor().clamp(1, max);
+    final each = (width - gap * (n - 1)) / n;
+    final last = (children.length - 1) ~/ n * n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < children.length; i += n) ...[
           if (i > 0) const SizedBox(height: gap),
-          EvenRow(
-            space: gap,
-            columns: n,
-            children: [...children.skip(i).take(n)],
-          ),
+          if (lastWide && i == last && children.length < i + n)
+            EvenRow(
+              space: gap,
+              shares: List.filled(children.length - i, 1),
+              fixed: [for (var j = i; j < children.length - 1; j++) each, null],
+              children: children.sublist(i),
+            )
+          else
+            EvenRow(
+              space: gap,
+              columns: n,
+              children: [...children.skip(i).take(n)],
+            ),
         ],
       ],
     );

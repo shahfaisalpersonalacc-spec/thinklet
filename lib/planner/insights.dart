@@ -108,6 +108,11 @@ class _InsightsPageState extends State<InsightsPage> {
                   prop: Prop.flag,
                   color: 'sky',
                   size: 150,
+                  action: PillButton(
+                    label: 'Go to today',
+                    icon: Icons.arrow_forward_rounded,
+                    onTap: () => _planner.go(AppTab.today),
+                  ),
                 ),
               ),
             ]);

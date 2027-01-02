@@ -43,7 +43,9 @@ class FocusPage extends StatelessWidget {
           context,
           beside
               ? (height - 185).clamp(150, 230)
-              : math.min(width - 96, width < 820 ? 260 : 300),
+              : width < 820
+              ? math.min(width - 96, 260)
+              : (height - 610).clamp(300, 440),
           beside: beside,
         );
         if (width < 820) {
@@ -51,7 +53,7 @@ class FocusPage extends StatelessWidget {
         }
         return CardColumns(
           [
-            [clock, _work(context)],
+            [Grow(child: clock), _work(context)],
             [week, ?sessions],
           ],
           shares: const [3, 2],
@@ -73,6 +75,7 @@ class FocusPage extends StatelessWidget {
           builder: (_, _) {
             final dial = TimerDial(timer: _timer, size: size);
             final rest = Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 SizedBox(
                   height: 40,
@@ -382,8 +385,7 @@ class FocusPage extends StatelessWidget {
     final total = days.fold(0, (a, b) => a + b);
     return TitledCard(
       title: 'This week',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: FillColumn(
         children: [
           Row(
             children: [
