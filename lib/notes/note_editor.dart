@@ -567,7 +567,7 @@ class _NoteEditorState extends State<NoteEditor> {
               _close,
               boxed: true,
             ),
-          const SizedBox(width: 2),
+          SizedBox(width: widget.floating ? 2 : 12),
           Expanded(
             child: Semantics(
               liveRegion: true,
@@ -604,7 +604,9 @@ class _NoteEditorState extends State<NoteEditor> {
             ),
           ),
           ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: box.maxWidth - 46),
+            constraints: BoxConstraints(
+              maxWidth: box.maxWidth - (widget.floating ? 46 : 56),
+            ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
