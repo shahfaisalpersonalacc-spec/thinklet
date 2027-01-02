@@ -18,6 +18,8 @@ import 'package:thinklet/notify.dart';
 import 'package:thinklet/post_body.dart';
 import 'package:thinklet/theme.dart';
 
+import 'fake_planner.dart';
+
 /// In-memory stand-in for thinklet/vercel/api.
 class FakeBackend {
   final notes = <Map<String, dynamic>>[];
@@ -30,10 +32,16 @@ class FakeBackend {
   final people = ['sara', 'sarah.k', 'ali']; // GET /api/users
   final alerts = <Map<String, dynamic>>[]; // GET /api/notifications
   final authCalls = <String>[];
+  final planner = FakePlanner();
+  bool offline = false; // nobody can reach it
+  bool expired = false; // nobody is signed in any more
   static const code = '123456';
   final history = <Map<String, dynamic>>[];
   final requests = <String>[];
   bool rejectClaude = false; // simulate an expired sign-in
+
+  /// Claude's answer to a request, when it matters what it says.
+  String Function(Map<String, dynamic> body)? claudeSays;
   int _id = 0;
   int _tick = 0;
 
@@ -51,12 +59,14 @@ class FakeBackend {
   );
 
   late final client = MockClient((req) async {
+    if (offline) throw http.ClientException('no net');
     final path = req.url.path.split('/').last;
     final q = req.url.queryParameters;
     final body = req.body.isEmpty
         ? <String, dynamic>{}
         : jsonDecode(req.body) as Map<String, dynamic>;
     requests.add('${req.method} $path${q.isEmpty ? '' : ' $q'}');
+    if (path == 'planner') return planner.handle(req);
     final signedIn = _json({
       'token': 'tok',
       'expiresAt': DateTime(2030).millisecondsSinceEpoch,
@@ -112,7 +122,7 @@ class FakeBackend {
           return _json({'ok': true});
       }
     }
-    if (req.headers['authorization'] != 'Bearer tok') {
+    if (expired || req.headers['authorization'] != 'Bearer tok') {
       return _json({
         'error': {'message': 'Please sign in again.'},
       }, 401);
@@ -127,7 +137,10 @@ class FakeBackend {
         return _json({
           'stop_reason': 'end_turn',
           'content': [
-            {'type': 'text', 'text': 'I have an apple.'},
+            {
+              'type': 'text',
+              'text': claudeSays?.call(body) ?? 'I have an apple.',
+            },
           ],
         });
       case ('GET', 'history'):
@@ -148,7 +161,12 @@ class FakeBackend {
                 _ => !trashed && n['archived'] != true,
               };
             })
-            .where((n) => q['folder'] == null || n['folder_id'] == q['folder']);
+            .where((n) => q['folder'] == null || n['folder_id'] == q['folder'])
+            .where(
+              (n) => '${n['title']}\n${n['body']}'.toLowerCase().contains(
+                (q['q'] ?? '').toLowerCase(),
+              ),
+            );
         return _json({'notes': list.toList()});
       case ('GET', 'users'):
         final prefix = (q['q'] ?? '').toLowerCase();
@@ -304,6 +322,16 @@ class FakeNotifier implements Notifier {
   @override
   void show(String title, String body, {void Function()? onClick}) =>
       shown.add('$title | $body');
+  int chimes = 0;
+  @override
+  void chime() => chimes++;
+}
+
+/// Opens a page that's behind More on the phone's bar.
+Future<void> openTab(WidgetTester tester, String name) async {
+  await tester.tap(find.bySemanticsLabel(RegExp('[Mm]ore pages')));
+  await settle(tester);
+  await tester.tap(find.bySemanticsLabel(name).last);
 }
 
 Finder searchBox() => find.byWidgetPredicate(
@@ -352,11 +380,9 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await settle(tester);
     expect(find.text('Welcome back'), findsNothing);
-    expect(
-      find.bySemanticsLabel(RegExp('^Your post')),
-      findsOneWidget,
-    ); // sign-in opens Home
-    expect(find.bySemanticsLabel('Notes'), findsOneWidget); // header switch
+    // Signing in opens Today.
+    expect(find.textContaining('Welcome to your planner'), findsOneWidget);
+    expect(find.bySemanticsLabel('Notes'), findsOneWidget); // on the bar
     // Remembered on this device.
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('thinklet.token'), 'tok');
@@ -404,10 +430,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), FakeBackend.code);
     await settle(tester);
-    expect(
-      find.bySemanticsLabel(RegExp('^Your post')),
-      findsOneWidget,
-    ); // signed in: Home
+    expect(find.textContaining('Welcome to your planner'), findsOneWidget);
     expect(server.accounts['new@example.com']!.verified, isTrue);
     expect(server.usernames['new_user'], 'new@example.com');
   });
@@ -430,7 +453,7 @@ void main() {
     expect(find.textContaining('zed@example.com'), findsOneWidget);
     await tester.enterText(find.byType(TextField), FakeBackend.code);
     await settle(tester);
-    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget);
+    expect(find.textContaining('Welcome to your planner'), findsOneWidget);
   });
 
   testWidgets('unconfirmed sign-in goes to the code; forgot password resets', (
@@ -467,7 +490,7 @@ void main() {
     await tester.enterText(fields.at(2), 'brandnewpass');
     await tester.tap(find.text('Save and sign in'));
     await settle(tester);
-    expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget);
+    expect(find.textContaining('Welcome to your planner'), findsOneWidget);
     expect(server.accounts['ali@example.com']!.password, 'brandnewpass');
   });
 
@@ -522,7 +545,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1500)); // autosave delay
     await settle(tester);
     expect(server.notes.single['title'], 'Groceries');
-    expect(find.text('Saved'), findsOneWidget);
+    expect(find.bySemanticsLabel('Saved'), findsOneWidget);
 
     // Checklist: type an item, tick it.
     await tester.tap(find.bySemanticsLabel('Turn into checklist'));
@@ -884,7 +907,7 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     expect(find.bySemanticsLabel(RegExp('^Your post')), findsOneWidget);
     expect(find.text('Good morning everyone'), findsOneWidget);
@@ -940,7 +963,7 @@ void main() {
     tester,
   ) async {
     await start(tester, signedIn: true);
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     await tester.tap(composer().first);
     await tester.enterText(composer().first, 'line one');
@@ -972,7 +995,7 @@ void main() {
     tester,
   ) async {
     await start(tester, signedIn: true);
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     final box = composer().first;
     await tester.tap(box);
@@ -1041,7 +1064,7 @@ void main() {
         'can_delete': false,
       });
     }
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     expect(find.text('Load older posts'), findsNothing); // no button
     await tester.scrollUntilVisible(
@@ -1081,7 +1104,7 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     final name = tester.getRect(find.text('sara'));
     final logo = tester.getRect(find.text('S'));
@@ -1126,7 +1149,7 @@ void main() {
       double barTop() =>
           tester.getTopLeft(find.byKey(const ValueKey('tab-bar'))).dy;
 
-      await tester.tap(find.bySemanticsLabel('Feed'));
+      await openTab(tester, 'Feed');
       await settle(tester);
       expect(tester.getBottomLeft(find.byType(CustomScrollView)).dy, 844);
       await tester.fling(
@@ -1156,7 +1179,7 @@ void main() {
       );
 
       // Write keeps its buttons above the bar.
-      await tester.tap(find.bySemanticsLabel('Write'));
+      await openTab(tester, 'Write');
       await settle(tester);
       expect(find.byKey(const ValueKey('tab-bar')), findsOneWidget);
     },
@@ -1172,7 +1195,7 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
     await settle(tester);
@@ -1198,7 +1221,7 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Save post by sara to notes'));
     await settle(tester);
@@ -1302,7 +1325,7 @@ void main() {
         'can_delete': false,
       });
     }
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     expect(find.text('Lunch at noon'), findsOneWidget);
 
@@ -1325,7 +1348,7 @@ void main() {
     await tester.enterText(searchBox(), 'nobody');
     await tester.pump(const Duration(milliseconds: 400));
     await settle(tester);
-    expect(find.text('No posts match "nobody".'), findsOneWidget);
+    expect(find.text('No posts match "nobody"'), findsOneWidget);
 
     await tester.tap(find.bySemanticsLabel('Clear search'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -1349,14 +1372,14 @@ void main() {
       'mine': false,
       'can_delete': false,
     });
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Float post by sara'));
     await settle(tester);
     expect(window.shown?.kind, FloatKind.post);
     expect(window.shown?.body, 'Use curl for that');
 
-    await tester.tap(find.bySemanticsLabel('Write'));
+    await openTab(tester, 'Write');
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Float on top'));
     await settle(tester);
@@ -1427,7 +1450,7 @@ void main() {
     expect(find.text('New note'), findsOneWidget);
     expect(find.text('Your line'), findsNothing);
 
-    await tester.tap(find.bySemanticsLabel('Write'));
+    await openTab(tester, 'Write');
     await settle(tester);
     await reload();
     expect(find.text('Your line'), findsOneWidget);
@@ -1499,7 +1522,7 @@ void main() {
     expect(notifier.shown, ['sara posted on Thinklet | Try this: ls -la']);
 
     // Looking at the Home wall: still notified.
-    await tester.tap(find.bySemanticsLabel('Feed'));
+    await openTab(tester, 'Feed');
     await settle(tester);
     server.posts.add({
       'id': 'p4',
@@ -1628,6 +1651,7 @@ class _FakeBrowserFloat extends FloatWindow implements FloatPane {
     required void Function(String title, String body) onEdit,
     required VoidCallback onClosed,
     VoidCallback? onAction,
+    VoidCallback? onTick,
   }) async {
     this.onAction = onAction;
     this.onEdit = onEdit;

@@ -15,6 +15,7 @@ const history = (await import('../api/history.js')).default;
 const notes = (await import('../api/notes.js')).default;
 const claude = (await import('../api/claude.js')).default;
 const folders = (await import('../api/folders.js')).default;
+const planner = (await import('../api/planner.js')).default;
 const { randomUUID } = await import('node:crypto');
 
 let repo;
@@ -105,6 +106,10 @@ test('every route except login needs a token', async () => {
     [notes, 'GET'],
     [notes, 'POST'],
     [claude, 'POST'],
+    [planner, 'GET'],
+    [planner, 'POST'],
+    [planner, 'PATCH'],
+    [planner, 'DELETE'],
   ]) {
     assert.equal((await call(h, { method })).status, 401);
     assert.equal((await call(h, { method, token: 'bad.token' })).status, 401);
@@ -723,4 +728,182 @@ test('posts: search matches text or author, any capitals, wildcards are literal'
   assert.deepEqual(await find('OMAR'), ['omar']);
   assert.deepEqual(await find('100%'), ['omar']);
   assert.deepEqual(await find('zzz-not-there'), []);
+});
+
+// ---------------------------------------------------------------- planner
+
+/** Adds [items] to the planner and returns the saved ones. */
+async function plan(items, t = token()) {
+  const r = await call(planner, { method: 'POST', token: t, body: { items } });
+  assert.equal(r.status, 200, r.body.error?.message);
+  return r.body.items;
+}
+
+const planned = async (t = token()) => (await call(planner, { token: t })).body.items;
+
+test('claude: a key that is not accepted does not sign the user out', async (t) => {
+  process.env.ANTHROPIC_API_KEY = 'wrong';
+  t.after(() => delete process.env.ANTHROPIC_API_KEY);
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { message: 'invalid x-api-key' } }, { status: 401 }),
+  );
+  const r = await call(claude, {
+    method: 'POST',
+    token: token(),
+    body: { system: 'Fix it.', messages: [{ role: 'user', content: 'I has' }] },
+  });
+  assert.equal(r.status, 500);
+  assert.match(r.body.error.message, /ANTHROPIC_API_KEY/);
+});
+
+test('planner: every kind is saved and comes back as it was', async () => {
+  const list = randomUUID();
+  await plan([
+    { kind: 'list', id: list, name: 'Work', emoji: '💼', color: 'sky' },
+    {
+      kind: 'task',
+      title: '  Call the bank ',
+      date: '2027-01-04',
+      time: '17:30',
+      minutes: 30,
+      list_id: list,
+      priority: 2,
+      tags: ['#money', 'home'],
+      repeat: 'weekly',
+      days: [5, 1, 5],
+      subtasks: [{ id: 'a', text: 'Find the card' }],
+      remind: 10,
+    },
+    { kind: 'event', title: 'Dentist', date: '2027-01-05', start: '09:00', end: '09:45', color: 'pink' },
+    { kind: 'habit', name: 'Read', emoji: '📚', color: 'mint', target: 1, log: { '2027-01-01': 1 } },
+    { kind: 'goal', title: 'Learn to swim', steps: [{ text: 'Find a pool', done: true }] },
+    { kind: 'focus', day: '2027-01-02', minutes: 25, label: 'Report' },
+  ]);
+  const items = await planned();
+  assert.deepEqual(items.map((x) => x.kind), ['list', 'task', 'event', 'habit', 'goal', 'focus']);
+  const task = items[1];
+  assert.equal(task.title, 'Call the bank');
+  assert.deepEqual(task.tags, ['money', 'home']);
+  assert.deepEqual(task.days, [1, 5]); // in order, once each
+  assert.deepEqual(task.subtasks, [{ id: 'a', text: 'Find the card', done: false }]);
+  assert.equal(task.list_id, list);
+  assert.ok(task.id && task.created_at);
+});
+
+test('planner: bad items are refused, and none of the batch is saved', async () => {
+  const good = { kind: 'task', title: 'Fine' };
+  for (const [item, why] of [
+    [{ kind: 'task', title: '   ' }, /title is required/],
+    [{ kind: 'task' }, /title is required/],
+    [{ kind: 'event', title: 'No day' }, /date is required/],
+    [{ kind: 'task', title: 'x', date: '2027-02-30' }, /date must be a date/],
+    [{ kind: 'task', title: 'x', time: '25:00' }, /time must be a time/],
+    [{ kind: 'task', title: 'x', priority: 9 }, /priority must be a whole number/],
+    [{ kind: 'task', title: 'x', repeat: 'hourly' }, /repeat is not one/],
+    [{ kind: 'task', title: 'x', user_id: UID }, /user_id isn't part of a task/],
+    [{ kind: 'task', title: 'x'.repeat(301) }, /too long/],
+    [{ kind: 'habit', name: 'x', log: { nonsense: 1 } }, /log must be a date/],
+    [{ kind: 'habit', name: 'x', log: { '2027-01-01': -1 } }, /log must be a whole number/],
+    [{ kind: 'robot', title: 'x' }, /Kind is not one/],
+    [{ kind: 'constructor', title: 'x' }, /Kind is not one/],
+    [{ kind: 'task', title: 'x', id: 'nope' }, /Bad id/],
+    [null, /Nothing to add/],
+  ]) {
+    const r = await call(planner, { method: 'POST', token: token(), body: { items: [good, item] } });
+    assert.equal(r.status, 400, JSON.stringify(item));
+    assert.match(r.body.error.message, why);
+  }
+  for (const body of [{}, { items: [] }, { items: Array(51).fill(good) }]) {
+    assert.equal((await call(planner, { method: 'POST', token: token(), body })).status, 400);
+  }
+  assert.equal(repo.planner.length, 0);
+});
+
+test('planner: the same item sent twice is added once', async () => {
+  const item = { kind: 'task', id: randomUUID(), title: 'Once' };
+  await plan([item]);
+  const again = await plan([item]);
+  assert.equal(again[0].id, item.id);
+  assert.equal((await planned()).length, 1);
+});
+
+test('planner: changes merge, null removes, and days are merged one by one', async () => {
+  const [habit] = await plan([{ kind: 'habit', name: 'Walk', unit: 'km', log: { '2027-01-01': 2 } }]);
+  const patch = (body, query = { id: habit.id }) =>
+    call(planner, { method: 'PATCH', token: token(), query, body });
+
+  // Two devices tick different days: both stay.
+  await patch({ log: { '2027-01-02': 1 } });
+  const r = await patch({ log: { '2027-01-03': 4, '2027-01-01': 0 }, unit: null, name: 'Long walk' });
+  assert.deepEqual(r.body.item.log, { '2027-01-01': 0, '2027-01-02': 1, '2027-01-03': 4 });
+  assert.equal(r.body.item.name, 'Long walk');
+  assert.equal('unit' in r.body.item, false);
+
+  assert.equal((await patch({ name: null })).status, 400); // can't be without one
+  assert.equal((await patch({ name: ' ' })).status, 400);
+  assert.equal((await patch({ kind: 'task' })).status, 400); // stays what it is
+  assert.equal((await patch({ name: 'x' }, { id: randomUUID() })).status, 404);
+  assert.equal((await planned())[0].name, 'Long walk');
+});
+
+test('planner: people only see and change their own', async () => {
+  const [mine] = await plan([{ kind: 'task', title: 'Mine' }]);
+  const other = token('22222222-2222-4222-8222-222222222222');
+  assert.deepEqual(await planned(other), []);
+  const query = { id: mine.id };
+  assert.equal(
+    (await call(planner, { method: 'PATCH', token: other, query, body: { title: 'Yours' } })).status,
+    404,
+  );
+  assert.equal((await call(planner, { method: 'DELETE', token: other, query })).status, 404);
+  // Using someone else's id for a new item neither changes nor shows theirs.
+  const r = await plan([{ kind: 'task', id: mine.id, title: 'Takeover' }], other);
+  assert.deepEqual(r, []);
+  assert.equal((await planned())[0].title, 'Mine');
+
+  assert.equal((await call(planner, { method: 'DELETE', token: token(), query })).status, 200);
+  assert.deepEqual(await planned(), []);
+  assert.equal((await call(planner, { method: 'DELETE', token: token(), query })).status, 404);
+});
+
+test('planner: long-finished tasks and old focus sessions are not sent', async () => {
+  // The test clock is at 20 November 2026.
+  await plan([
+    { kind: 'task', title: 'Done long ago', done_at: '2026-01-05T10:00:00Z' },
+    { kind: 'task', title: 'Done last week', done_at: '2026-11-13T10:00:00Z' },
+    { kind: 'task', title: 'Old but not done', date: '2026-01-05' },
+    {
+      kind: 'task',
+      title: 'A step of a goal', // or the goal would go back to less done
+      goal_id: randomUUID(),
+      done_at: '2026-01-05T10:00:00Z',
+    },
+    { kind: 'focus', day: '2026-01-05', minutes: 25 },
+    { kind: 'focus', day: '2026-11-19', minutes: 50 },
+  ]);
+  assert.deepEqual(
+    (await planned()).map((x) => x.title ?? x.minutes),
+    ['Done last week', 'Old but not done', 'A step of a goal', 50],
+  );
+});
+
+test('planner: a full planner refuses more', async () => {
+  const fill = (n, data) => {
+    const row = { user_id: UID, kind: 'task', data: { title: 'x', ...data } };
+    for (let i = 0; i < n; i++) repo.planner.push({ id: randomUUID(), ...row });
+  };
+  const more = async () => {
+    const body = { items: [{ kind: 'task', title: 'One more' }] };
+    return (await call(planner, { method: 'POST', token: token(), body })).status;
+  };
+  fill(4999);
+  // What was finished long ago isn't shown, so nobody could delete it to
+  // make room: it doesn't count.
+  fill(3000, { done_at: '2025-01-05T10:00:00.000Z' });
+  assert.equal(await more(), 200);
+  assert.equal(await more(), 409);
+
+  repo.planner.length = 0;
+  fill(20000, { done_at: '2025-01-05T10:00:00.000Z' }); // there is an end, though
+  assert.equal(await more(), 409);
 });

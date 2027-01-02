@@ -2,7 +2,15 @@
 // Used by the backend tests and the local dev server (no database needed).
 
 import { randomUUID } from 'node:crypto';
-import { HISTORY_DAYS, NOTE_FIELDS, NOTIFY_HOURS, POST_DAYS, TRASH_DAYS } from './db.js';
+import {
+  HISTORY_DAYS,
+  NOTE_FIELDS,
+  NOTIFY_HOURS,
+  PLANNER_DAYS,
+  POST_DAYS,
+  TRASH_DAYS,
+  daysAgo,
+} from './db.js';
 
 export function memoryRepo({ now = () => new Date() } = {}) {
   const users = [];
@@ -12,9 +20,20 @@ export function memoryRepo({ now = () => new Date() } = {}) {
   const folders = [];
   const posts = [];
   const notifications = [];
+  const planner = [];
   const copy = (n) => n && { ...n, tags: [...n.tags] };
   const lower = (s) => String(s).toLowerCase();
   const mine = (uid) => (x) => x.user_id === uid;
+  /** Whether a planner item is still sent, see SENT in db.js. */
+  const sent = () => {
+    const cutoff = daysAgo(PLANNER_DAYS, now().getTime());
+    return ({ kind, data }) =>
+      kind === 'task'
+        ? (data.done_at ?? '9999') >= cutoff ||
+          (data.repeat ?? 'none') !== 'none' ||
+          data.goal_id !== undefined
+        : kind !== 'focus' || data.day >= cutoff;
+  };
 
   return {
     users,
@@ -24,6 +43,7 @@ export function memoryRepo({ now = () => new Date() } = {}) {
     folders,
     posts,
     notifications,
+    planner,
 
     // ------------------------------------------------------------- users
     findUserByEmail: async (email) => {
@@ -283,6 +303,44 @@ export function memoryRepo({ now = () => new Date() } = {}) {
       for (let i = notifications.length - 1; i >= 0; i--) {
         if (notifications[i].created_at < cutoff) notifications.splice(i, 1);
       }
+    },
+
+    // ----------------------------------------------------------- planner
+    listPlanner: async (uid) =>
+      planner.filter(mine(uid)).filter(sent()).map((x) => structuredClone(x)),
+
+    countPlanner: async (uid) => {
+      const all = planner.filter(mine(uid));
+      return { total: all.length, sent: all.filter(sent()).length };
+    },
+
+    getPlanner: async (uid, id) =>
+      structuredClone(planner.find((x) => x.id === id && x.user_id === uid) ?? null),
+
+    addPlanner: async (uid, rows) => {
+      for (const { id, kind, data } of rows) {
+        if (planner.some((x) => x.id === id)) continue;
+        const t = now();
+        planner.push({ id, user_id: uid, kind, data, created_at: t, updated_at: t });
+      }
+      const ids = rows.map((r) => r.id);
+      return structuredClone(planner.filter((x) => x.user_id === uid && ids.includes(x.id)));
+    },
+
+    updatePlanner: async (uid, id, patch) => {
+      const x = planner.find((p) => p.id === id && p.user_id === uid);
+      if (!x) return null;
+      const log = patch.log ? { ...x.data.log, ...patch.log } : patch.log;
+      const data = { ...x.data, ...patch, ...(log === undefined ? {} : { log }) };
+      x.data = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null));
+      x.updated_at = now();
+      return structuredClone(x);
+    },
+
+    deletePlanner: async (uid, id) => {
+      const i = planner.findIndex((x) => x.id === id && x.user_id === uid);
+      if (i >= 0) planner.splice(i, 1);
+      return i >= 0;
     },
 
     // ----------------------------------------------------------- folders

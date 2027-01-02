@@ -8,6 +8,9 @@ import 'widgets/common.dart';
 /// The Home post floating in the browser's little window, if any.
 FloatPane? floatedPost;
 
+/// The focus timer there, if any.
+FloatPane? floatedTimer;
+
 /// Windows app: the whole window shrinks to show [builder], on top of other
 /// apps, until the back button is pressed.
 Future<void> floatOnTop(
@@ -47,7 +50,15 @@ Future<void> floatOnTop(
                   ],
                 ),
                 const SizedBox(height: 8),
-                Expanded(child: builder(context)),
+                // No scrollbars in so small a window.
+                Expanded(
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
+                    child: builder(context),
+                  ),
+                ),
               ],
             ),
           ),

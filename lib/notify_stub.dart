@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 import 'notify.dart';
 
 Notifier platformNotifier() => _NoNotifier();
@@ -13,4 +15,6 @@ class _NoNotifier implements Notifier {
   bool get pageHidden => false;
   @override
   void show(String title, String body, {void Function()? onClick}) {}
+  @override
+  void chime() => SystemSound.play(SystemSoundType.alert);
 }

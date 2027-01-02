@@ -7,8 +7,9 @@ import 'notes/note.dart';
 
 /// A backend call failed; [message] is safe to show the user.
 class ApiException implements Exception {
-  ApiException(this.message, {this.code});
+  ApiException(this.message, {this.code, this.status});
   final String message;
+  final int? status; // the HTTP status, when the server answered
 
   /// The server's reason, when it gives one ('unverified', 'expired').
   final String? code;
@@ -137,6 +138,18 @@ class ApiClient {
   final http.Client _client;
   String? token;
 
+  /// Whose [token] it is, as the server wrote in it. Only for keeping apart
+  /// what different users leave on this device.
+  String? get owner {
+    try {
+      final data = base64Url.normalize(token!.split('.').first);
+      final json = jsonDecode(utf8.decode(base64Url.decode(data)));
+      return (json as Map)['sub'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The HTTP client, shared with ClaudeService so all calls go one way.
   http.Client get httpClient => _client;
 
@@ -186,7 +199,7 @@ class ApiClient {
       if (code == 'unverified') {
         throw NeedsVerification(message, email: err['email'] as String?);
       }
-      throw ApiException(message, code: code);
+      throw ApiException(message, code: code, status: res.statusCode);
     }
     return json;
   }
@@ -414,6 +427,32 @@ class ApiClient {
 
   Future<void> deleteNoteForever(String id) =>
       _send('DELETE', 'notes', query: {'id': id});
+
+  // ------------------------------------------------------------- planner
+
+  List<Map<String, dynamic>> _items(Map<String, dynamic> j) => [
+    for (final x in j['items'] as List) x as Map<String, dynamic>,
+  ];
+
+  /// Everything in the planner (see planner/models.dart for the kinds).
+  Future<List<Map<String, dynamic>>> plannerItems() async =>
+      _items(await _send('GET', 'planner'));
+
+  /// Adds up to 50 items, each with its own id and kind.
+  Future<List<Map<String, dynamic>>> addPlannerItems(
+    List<Map<String, dynamic>> items,
+  ) async => _items(await _send('POST', 'planner', body: {'items': items}));
+
+  /// Changes some fields; null removes one.
+  Future<Map<String, dynamic>> updatePlannerItem(
+    String id,
+    Map<String, dynamic> patch,
+  ) async =>
+      (await _send('PATCH', 'planner', query: {'id': id}, body: patch))['item']
+          as Map<String, dynamic>;
+
+  Future<void> deletePlannerItem(String id) =>
+      _send('DELETE', 'planner', query: {'id': id});
 
   // ------------------------------------------------------------- folders
 

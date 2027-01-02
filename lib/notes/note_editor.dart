@@ -283,7 +283,7 @@ class _NoteEditorState extends State<NoteEditor> {
       duration: const Duration(milliseconds: 250),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(web ? 26 : 0),
+        borderRadius: BorderRadius.circular(web ? 28 : 0),
         border: web ? Border.all(color: TC.line) : null,
       ),
       clipBehavior: Clip.antiAlias,
@@ -374,13 +374,13 @@ class _NoteEditorState extends State<NoteEditor> {
     child: Pressable(
       onTap: onTap,
       label: label,
-      radius: 12,
+      radius: 22,
       lift: false,
       child: Container(
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(boxed ? 14 : 22),
+          shape: BoxShape.circle,
           color: on ? TC.veil : Colors.transparent,
           border: boxed ? Border.all(color: TC.edge) : null,
         ),
@@ -443,7 +443,7 @@ class _NoteEditorState extends State<NoteEditor> {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: on ? TC.berryT : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           children: [
@@ -477,7 +477,7 @@ class _NoteEditorState extends State<NoteEditor> {
       constraints: const BoxConstraints(minWidth: 220, maxWidth: 260),
       menuPadding: const EdgeInsets.symmetric(vertical: 6),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         side: BorderSide(color: TC.line),
       ),
       onSelected: _onFolderPicked,
@@ -486,7 +486,7 @@ class _NoteEditorState extends State<NoteEditor> {
           enabled: false,
           height: 30,
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
-          child: Text('MOVE TO FOLDER', style: capsLabel()),
+          child: Text('Move to folder', style: capsLabel()),
         ),
         item('', 'No folder', Icons.folder_off_outlined, on: current == null),
         for (final f in widget.folders)
@@ -506,7 +506,7 @@ class _NoteEditorState extends State<NoteEditor> {
         padding: const EdgeInsets.only(left: 14, right: 10),
         decoration: BoxDecoration(
           color: TC.veil,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(22),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -570,6 +570,7 @@ class _NoteEditorState extends State<NoteEditor> {
           SizedBox(width: widget.floating ? 2 : 12),
           Expanded(
             child: Semantics(
+              container: true,
               liveRegion: true,
               // Narrow windows: the buttons leave no room for the status.
               child: LayoutBuilder(
@@ -583,21 +584,26 @@ class _NoteEditorState extends State<NoteEditor> {
                                 : (_status == _Save.saving
                                       ? Icons.cloud_upload_outlined
                                       : Icons.cloud_done_outlined),
-                            size: 15,
+                            size: 17,
                             color: failed ? TC.roseD : TC.muted,
+                            semanticLabel: c.maxWidth < 72 ? status : null,
                           ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              status,
-                              overflow: TextOverflow.ellipsis,
-                              style: inter(
-                                size: 13,
-                                weight: FontWeight.w500,
-                                color: failed ? TC.roseD : TC.muted,
+                          // Phones: room for the icon only.
+                          if (c.maxWidth >= 72) ...[
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                status,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: inter(
+                                  size: 13,
+                                  weight: FontWeight.w500,
+                                  color: failed ? TC.roseD : TC.muted,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
               ),
@@ -1024,13 +1030,18 @@ class _NoteEditorState extends State<NoteEditor> {
           _colors(),
           const SizedBox(height: 6),
           Text(
-            'Edited ${ago(_note.updatedAt)} · '
-            '$words ${words == 1 ? 'word' : 'words'}'
-            '${_note.checklist ? ' · $done/${_items.length} done' : ''}',
+            _status == _Save.failed
+                ? "Couldn't save. Trying again…"
+                : 'Edited ${ago(_note.updatedAt)} · '
+                      '$words ${words == 1 ? 'word' : 'words'}'
+                      '${_note.checklist ? ' · $done/${_items.length} done' : ''}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: inter(size: 12, color: TC.muted),
+            style: inter(
+              size: 12,
+              color: _status == _Save.failed ? TC.roseD : TC.muted,
+            ),
           ),
         ],
       ),

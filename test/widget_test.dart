@@ -508,7 +508,7 @@ void main() {
     final format = (sent!['output_config'] as Map)['format'] as Map;
     expect(format['type'], 'json_schema');
 
-    expect(find.text('BETTER WAY TO SAY IT'), findsOneWidget);
+    expect(find.text('Better way to say it'), findsOneWidget);
     expect(find.text("This isn't the right way to do it."), findsOneWidget);
 
     // "Use this version" puts it in the text box (and shows it).

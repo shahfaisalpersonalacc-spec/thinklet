@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'home_page.dart';
 import 'login_page.dart';
+import 'planner/ui.dart' show NightCard;
+import 'shell.dart';
 import 'theme.dart';
 
 /// Backend address, e.g. "/api" (hosted web) or "https://…vercel.app/api".
@@ -64,7 +66,7 @@ class _ThinkletAppState extends State<ThinkletApp> {
         brightness: brightness,
         scaffoldBackgroundColor: TC.bg,
         fontFamily: 'Inter',
-        fontFamilyFallback: const ['Nunito', 'NotoSansDevanagari'],
+        fontFamilyFallback: fontFallback,
         colorScheme: ColorScheme.fromSeed(
           seedColor: TC.berry,
           brightness: brightness,
@@ -77,18 +79,18 @@ class _ThinkletAppState extends State<ThinkletApp> {
           selectionHandleColor: TC.berry,
         ),
         snackBarTheme: SnackBarThemeData(
-          backgroundColor: TC.ink,
-          contentTextStyle: inter(size: 14, color: TC.bg),
-          actionTextColor: TC.berryT,
+          backgroundColor: NightCard.color,
+          contentTextStyle: inter(size: 14, height: 1.4, color: NightCard.text),
+          actionTextColor: Pastel.of('lilac').vivid,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(22),
           ),
         ),
         dialogTheme: DialogThemeData(
           backgroundColor: TC.card,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(28),
           ),
         ),
         checkboxTheme: CheckboxThemeData(
@@ -99,7 +101,19 @@ class _ThinkletAppState extends State<ThinkletApp> {
           side: BorderSide(color: TC.ink),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
+        switchTheme: SwitchThemeData(
+          thumbColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? TC.onBerry : TC.muted,
+          ),
+          trackColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? TC.fill : TC.track,
+          ),
+          trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        ),
       ),
+      // Larger text in the phone's settings: up to where the cards still fit.
+      builder: (_, child) =>
+          MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child!),
       home: _AuthGate(api: _api),
     );
   }
@@ -119,7 +133,7 @@ class _AuthGateState extends State<_AuthGate> {
   bool _checking = true;
   bool _signedIn = false;
   String _draft = ''; // typed text kept across a sign-in expiry
-  AppTab _tab = AppTab.write; // reopened where the user left off
+  AppTab _tab = AppTab.today; // reopened where the user left off
   bool _justSignedIn = false; // from the login screen (not a reopen)
 
   @override
@@ -142,7 +156,7 @@ class _AuthGateState extends State<_AuthGate> {
         _signedIn = r[0] != null;
         _tab = AppTab.values.firstWhere(
           (t) => t.name == r[1],
-          orElse: () => AppTab.home, // nothing saved yet: start on Home
+          orElse: () => AppTab.today, // nothing saved yet
         );
         _checking = false;
       });
@@ -154,9 +168,9 @@ class _AuthGateState extends State<_AuthGate> {
     setState(() {
       _signedIn = true;
       _justSignedIn = true;
-      // A fresh sign-in starts on Home, unless text typed before the
+      // A fresh sign-in starts on Today, unless text typed before the
       // sign-in expired is waiting on Write.
-      _tab = _draft.trim().isEmpty ? AppTab.home : AppTab.write;
+      _tab = _draft.trim().isEmpty ? AppTab.today : AppTab.write;
     });
   }
 

@@ -20,6 +20,25 @@ import 'notify.dart';
 import 'home_feed.dart';
 import 'notes/note.dart' show ago;
 import 'notes/notes_page.dart';
+import 'planner/ai.dart';
+import 'planner/art.dart';
+import 'planner/calendar.dart';
+import 'planner/focus.dart';
+import 'planner/focus_timer.dart';
+import 'planner/format.dart';
+import 'planner/goals.dart';
+import 'planner/habits.dart';
+import 'planner/insights.dart';
+import 'planner/page.dart' show pageSide;
+import 'planner/planner.dart';
+import 'planner/reminders.dart';
+import 'planner/store.dart';
+import 'planner/tasks.dart';
+import 'planner/think.dart';
+import 'planner/today.dart';
+import 'planner/ui.dart' show DotButton, EmptyState, isApple;
+import 'search.dart';
+import 'shell.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
@@ -29,8 +48,6 @@ const _apiKey = String.fromEnvironment('ANTHROPIC_API_KEY');
 const _noKeyMessage =
     'No API key. Add ANTHROPIC_API_KEY to .env and run with '
     '--dart-define-from-file=.env';
-
-enum AppTab { home, write, notes }
 
 enum Mode { correct, translate }
 
@@ -106,7 +123,7 @@ class HomePage extends StatefulWidget {
   /// Injected in tests; otherwise built from [api] (or the .env key).
   final ClaudeService? claude;
 
-  /// The backend. Null: no login, history kept in memory, no Notes tab.
+  /// The backend. Null: no login, history kept in memory, only Write.
   final ApiClient? api;
   final String initialText;
 
@@ -157,13 +174,90 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (event == 'history') _loadHistory();
     if (event == 'notifications') _loadAlerts();
     if (event == 'notes') _notesKey.currentState?.liveRefresh();
+    if (event == 'planner') _planner?.store.load();
     if (event == 'posts') {
       _homeKey.currentState?.liveRefresh();
       _notifyNewPosts();
     }
   }
 
-  // Notes needs the backend; without one, always Write.
+  // The planner, its timer and its reminders go on whatever page is open.
+  // They need the backend, like everything but Write.
+  Planner? _planner;
+  Reminders? _reminders;
+
+  void _startPlanner(ApiClient api) {
+    final store = PlannerStore(api)
+      ..say = _toast
+      ..onAuthExpired = _signOut
+      ..load();
+    final timer = FocusTimer(store);
+    timer.onDone = (title, text) {
+      Notifier.instance
+        ..show(title, text, onClick: () => _setTab(AppTab.focus))
+        ..chime();
+      _toast(
+        '$title. $text',
+        action: timer.isBreak ? 'Start the break' : 'Focus again',
+        onAction: timer.start,
+      );
+    };
+    final planner = _planner = Planner(
+      store: store,
+      timer: timer,
+      go: _setTab,
+      ai: PlanAi(_claude),
+    );
+    _reminders = Reminders(
+      store,
+      onOpen: (due) {
+        if (mounted) openDue(context, planner, due);
+      },
+    )..start();
+  }
+
+  /// Ctrl + K, or Cmd + K on a Mac or iPad: search, from wherever the cursor
+  /// is. (There, Ctrl + K cuts the rest of a line.)
+  bool _onKey(KeyEvent e) {
+    final keys = HardwareKeyboard.instance;
+    if (e is! KeyDownEvent ||
+        e.logicalKey != LogicalKeyboardKey.keyK ||
+        keys.isControlPressed == isApple ||
+        keys.isMetaPressed != isApple ||
+        keys.isShiftPressed ||
+        keys.isAltPressed ||
+        _planner == null ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return false;
+    }
+    _search();
+    return true;
+  }
+
+  void _search() {
+    final planner = _planner;
+    final api = widget.api;
+    if (planner == null || api == null) return;
+    openSearch(
+      context,
+      planner,
+      findNotes: (words) => api.notes(search: words),
+      openNote: (n) => _inNotes((notes) => notes.openNote(n)),
+      newNote: () => _inNotes((notes) => notes.newNote()),
+      signOut: _signOut,
+    );
+  }
+
+  /// Opens Notes, and does [then] there once it's on screen.
+  void _inNotes(void Function(NotesPageState notes) then) {
+    _setTab(AppTab.notes);
+    if (_notesKey.currentState case final notes?) return then(notes);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_notesKey.currentState case final notes?) then(notes);
+    });
+  }
+
+  // Everything but Write needs the backend; without one, always Write.
   late AppTab _tab = widget.api == null ? AppTab.write : widget.initialTab;
 
   // Voice input: speak, see the words appear, then Correct/Translate runs.
@@ -267,7 +361,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
     // Live sync: other devices' changes show up here without Reload.
     final api = widget.api;
-    if (api != null) _live = LiveSync(api, onEvent: handleLiveEvent)..start();
+    if (api != null) {
+      _startPlanner(api);
+      _live = LiveSync(api, onEvent: handleLiveEvent)..start();
+    }
+    HardwareKeyboard.instance.addHandler(_onKey);
     // Only after the page was really hidden (another tab/app): the phone's
     // Copy menu also takes focus briefly, and a rebuild then would drop the
     // selection.
@@ -277,6 +375,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         if (!_wasHidden) return;
         _wasHidden = false;
         _redrawText();
+        _reminders?.check(); // timers hardly run in a hidden tab
+        if (!(_live?.connected ?? false)) _planner?.store.load();
       },
     );
   }
@@ -395,8 +495,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void dispose() {
     NoteFloat.close(); // signing out
     floatedPost?.close();
+    floatedTimer?.close();
     _writePane?.close();
     _changes.dispose();
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _reminders?.dispose();
+    _planner?.timer.dispose();
+    _planner?.store.dispose();
     _holdTimer?.cancel();
     for (final t in _copyTimers.values) {
       t.cancel();
@@ -528,20 +633,20 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   /// Back to the login screen, keeping the typed text.
   void _signOut() {
+    if (!mounted) return; // signed out already
     if (_floatedWindow) Navigator.of(context).pop();
     widget.onSignOut?.call(_input.text);
   }
 
-  void _toast(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text, style: inter(size: 14)),
-          backgroundColor: TC.surface,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+  void _toast(String text, {String? action, VoidCallback? onAction}) {
+    if (!mounted) return;
+    showMessage(
+      context,
+      text,
+      action: action,
+      onAction: onAction,
+      above: _tab == AppTab.write ? 58 : 0, // clear of Write's buttons
+    );
   }
 
   /// "Save to notes" on a result card. The fingerprint (kind + original +
@@ -1020,110 +1125,81 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         backgroundColor: TC.bg,
         body: LayoutBuilder(
           builder: (context, c) =>
-              c.maxWidth < 900 ? _mobileLayout(c) : _webLayout(c),
+              isPhone(context) || _planner == null && c.maxWidth < 900
+              ? _mobileLayout(c)
+              : _webLayout(c),
         ),
       ),
     );
   }
 
-  /// Phone: how tall the text box can be so the card fills the screen down
-  /// to the buttons (header, mode switch, card chrome, buttons and the
-  /// Write/Notes switch take the rest). Smaller with the keyboard open.
-  double _phoneTextHeight(BoxConstraints c) {
-    var chrome = 381.0; // includes the floating bar
-    if (_showGlobe(c)) chrome += 116; // the globe
-    if (_mode == Mode.translate) chrome += 140; // language chips + tip
-    if (_hasResult) chrome += 60; // the "Your text | result" tabs
-    if (widget.api == null || _keyboardOpen) chrome -= 85; // no bottom switch
-    return (c.maxHeight - chrome).clamp(120.0, 760.0);
-  }
-
   bool get _keyboardOpen => MediaQuery.viewInsetsOf(context).bottom > 0;
 
-  /// Phone layout: full width on phones and tablets (the wide layout takes
-  /// over at 900).
-  Widget _phoneColumn(Widget child) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 860),
-      child: child,
-    ),
-  );
-
-  /// The phone's floating tab bar: the capsule (62), 8 above, 10 below.
-  static const _navHeight = 80.0;
+  // ---------------------------------------------------------------- phones
 
   Widget _mobileLayout(BoxConstraints c) {
+    final planner = _planner;
     // A note open on the Notes tab fills the screen, like the design.
     final editing = _tab == AppTab.notes && _noteOpen;
-    final nav = widget.api != null && !_keyboardOpen && !editing;
-    // Posts and notes run to the bottom of the screen, behind the bar.
-    final behind = nav && _tab != AppTab.write;
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
-    final inset = behind ? _navHeight + safeBottom : 0.0;
+    final nav = planner != null && !_keyboardOpen && !editing;
+    final write = _tab == AppTab.write;
+    // Pages run to the bottom of the screen, behind the bar.
+    final behind = nav && !write;
+    final safe = MediaQuery.paddingOf(context);
+    final inset = behind ? BottomNav.room + safe.bottom : 0.0;
     return Stack(
       children: [
         SafeArea(
           bottom: !behind,
           child: ExcludeFocus(
             excluding: _histOpen || _toneOpen,
-            child: Column(
-              children: [
-                Expanded(
-                  child: _tab == AppTab.write
-                      ? _mobileScroll(c)
-                      : Padding(
-                          padding: editing
-                              ? EdgeInsets.zero
-                              : const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                          child: _phoneColumn(
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (!editing) ...[
-                                  _mobileHeader(),
-                                  const SizedBox(height: 8),
-                                ],
-                                Expanded(
-                                  child: _tab == AppTab.home
-                                      ? _homeFeed(title: false, inset: inset)
-                                      : _notesPage(wide: false, inset: inset),
-                                ),
-                              ],
-                            ),
+            child: write
+                ? _writeColumn(c, nav: nav)
+                : Column(
+                    children: [
+                      if (!editing)
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: pageSide(c.maxWidth),
+                            vertical: 8,
                           ),
+                          child: _mobileHeader(),
                         ),
-                ),
-                // Pinned: always on screen, and right above the keyboard
-                // when it is open.
-                if (_tab == AppTab.write)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                    child: _phoneColumn(
-                      Rise(
-                        delay: const Duration(milliseconds: 200),
-                        child: _actionRow(web: false),
-                      ),
-                    ),
+                      Expanded(child: _page(inset: inset)),
+                    ],
                   ),
-                // Write's buttons stay above the bar. An open note fills
-                // to the bottom in its own colour.
-                if (_tab == AppTab.write)
-                  SizedBox(height: nav ? _navHeight : 12),
-              ],
-            ),
           ),
         ),
         // Floats with nothing painted around it: the page shows through.
         if (nav)
           Positioned(
             key: const ValueKey('tab-bar'),
-            left: 0,
-            right: 0,
-            bottom: safeBottom + 10,
+            left: 8,
+            right: 8,
+            bottom: safe.bottom + 10,
             child: ExcludeFocus(
               excluding: _histOpen || _toneOpen,
-              child: Center(heightFactor: 1, child: _tabSwitch(stretch: true)),
+              child: Center(
+                heightFactor: 1,
+                child: BottomNav(tab: _tab, onPick: _setTab),
+              ),
             ),
+          ),
+        if (planner != null && behind && _tab != AppTab.focus)
+          Positioned(
+            left: 14,
+            bottom: inset + 7,
+            child: TimerChip(
+              timer: planner.timer,
+              onTap: () => _setTab(AppTab.focus),
+            ),
+          ),
+        if (planner != null)
+          Positioned(
+            top: safe.top + 8,
+            left: 10,
+            right: 10,
+            child: ReminderCards(reminders: _reminders!, planner: planner),
           ),
         ..._toneSheet(c),
         _mobileHistory(),
@@ -1131,9 +1207,292 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
+  // ---------------------------------------------------------- wide screens
+
+  /// The pages' names down the left, and the page on a tinted sheet that
+  /// reaches the window's other edges.
+  Widget _webLayout(BoxConstraints c) {
+    final planner = _planner;
+    return ColoredBox(
+      color: planner == null ? TC.bg : TC.shell,
+      child: Stack(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: ExcludeFocus(
+              excluding: _histOpen,
+              child: planner == null
+                  ? Column(
+                      children: [
+                        _webBar(),
+                        Expanded(child: _writePage()),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ListenableBuilder(
+                          listenable: planner.store,
+                          builder: (context, _) => SideNav(
+                            tab: _tab,
+                            onPick: _setTab,
+                            slim: c.maxWidth < 1200,
+                            tasksLeft: planner.store.open
+                                .where(
+                                  (t) =>
+                                      t.day != null &&
+                                      !t.day!.isAfter(planner.store.today),
+                                )
+                                .length,
+                            onPlan: () => planThoughts(context, planner),
+                          ),
+                        ),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: const BorderRadius.horizontal(
+                              left: Radius.circular(28),
+                            ),
+                            child: ColoredBox(
+                              color: TC.bg,
+                              child: LayoutBuilder(
+                                builder: (_, c) => _sheet(planner, c),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+          if (planner != null)
+            Positioned(
+              top: 74,
+              right: 22,
+              width: 360,
+              child: ReminderCards(reminders: _reminders!, planner: planner),
+            ),
+          ..._webHistory(c),
+        ],
+      ),
+    );
+  }
+
+  /// From these widths on, Write shows the text and its result side by side,
+  /// and Notes its list and the open note.
+  static const _writeBeside = 820.0, _notesBeside = 800.0;
+
+  Widget _sheet(Planner planner, BoxConstraints c) {
+    // With no room beside the list a note fills the page, under its own
+    // buttons.
+    final editing =
+        _tab == AppTab.notes && _noteOpen && c.maxWidth < _notesBeside;
+    final oneColumn = _tab == AppTab.write && c.maxWidth < _writeBeside;
+    return Stack(
+      children: [
+        ExcludeFocus(
+          excluding: oneColumn && _toneOpen,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1800),
+              child: Column(
+                children: [
+                  if (!editing)
+                    ListenableBuilder(
+                      listenable: planner.store, // for the date
+                      builder: (_, _) => _topBar(planner),
+                    ),
+                  Expanded(child: _page()),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (oneColumn) ..._toneSheet(c),
+      ],
+    );
+  }
+
+  Widget _topBar(Planner planner) {
+    final today = planner.store.today;
+    return TopBar(
+      title: _tab == AppTab.today ? _hello : _tab.label,
+      subtitle: _tab == AppTab.today
+          ? '${weekdayName(today)}, ${today.day} ${monthName(today)}'
+          : null,
+      onSearch: _search,
+      status: _tab == AppTab.focus
+          ? null
+          : TimerChip(timer: planner.timer, onTap: () => _setTab(AppTab.focus)),
+      buttons: [
+        if (!_signedIn) const ThemeToggle(),
+        if (_tab == AppTab.write) _historyButton(),
+        if (_signedIn) ...[_bellButton(), _profileButton()],
+      ],
+    );
+  }
+
+  /// "Hello, Ali!" for "ali_khan92".
+  String get _hello {
+    final user = _profile?.username ?? '';
+    if (user.isEmpty) return 'Hello! 👋';
+    final name = user
+        .split(RegExp('[^a-zA-Z]+'))
+        .firstWhere((part) => part.length > 1, orElse: () => user);
+    return 'Hello, ${name[0].toUpperCase()}${name.substring(1)}! 👋';
+  }
+
+  // --------------------------------------------------------------- the page
+
+  /// The open page. [inset] is the room it leaves for the phone's bar.
+  Widget _page({double inset = 0}) {
+    final planner = _planner!;
+    final bottom = math.max(inset, 22.0);
+    return Rise(
+      key: ValueKey(_tab),
+      child: switch (_tab) {
+        AppTab.today => TodayPage(planner: planner, bottom: bottom),
+        AppTab.calendar => CalendarPage(planner: planner, bottom: bottom),
+        AppTab.tasks => TasksPage(planner: planner, bottom: bottom),
+        AppTab.habits => HabitsPage(planner: planner, bottom: bottom),
+        AppTab.goals => GoalsPage(planner: planner, bottom: bottom),
+        AppTab.focus => FocusPage(planner: planner, bottom: bottom),
+        AppTab.insights => InsightsPage(planner: planner, bottom: bottom),
+        AppTab.write => _writePage(),
+        AppTab.notes => _notesPage(inset),
+        AppTab.home => _feedPage(inset),
+      },
+    );
+  }
+
+  Widget _feedPage(double inset) => LayoutBuilder(
+    builder: (context, c) => Padding(
+      padding: EdgeInsets.symmetric(horizontal: pageSide(c.maxWidth)),
+      child: HomeFeed(
+        key: _homeKey,
+        bottomInset: inset,
+        api: widget.api!,
+        onAuthExpired: _signOut,
+        onSavedToNotes: () => _notesKey.currentState?.refresh(),
+      ),
+    ),
+  );
+
+  Widget _notesPage(double inset) => LayoutBuilder(
+    builder: (context, c) {
+      final wide = c.maxWidth >= _notesBeside && !isPhone(context);
+      final side = pageSide(c.maxWidth);
+      return Padding(
+        padding: _noteOpen && !wide
+            ? EdgeInsets.zero
+            : EdgeInsets.fromLTRB(side, 0, side, wide ? 16 : 0),
+        child: NotesPage(
+          key: _notesKey,
+          api: widget.api!,
+          wide: wide,
+          bottomInset: inset,
+          onAuthExpired: _signOut,
+          onEditingChanged: (open) {
+            if (mounted && open != _noteOpen) setState(() => _noteOpen = open);
+          },
+        ),
+      );
+    },
+  );
+
+  void _setTab(AppTab t) {
+    if (!mounted || _tab == t) return;
+    _cancelVoice(); // don't keep recording behind another page
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _tab = t;
+      _toneOpen = false;
+    });
+    widget.onTabChanged?.call(t);
+  }
+
+  // ----------------------------------------------------------------- Write
+
+  /// Write on a wide screen: the text and its result side by side, or in one
+  /// column where that's too narrow.
+  Widget _writePage() => LayoutBuilder(
+    builder: (context, c) {
+      if (c.maxWidth < _writeBeside) return _writeColumn(c, framed: true);
+      // Fit the window: the text box takes whatever height is left, so the
+      // action button is always on screen without scrolling. A tablet's
+      // keyboard takes half of it: the page keeps its size then, and scrolls.
+      final keyboard = MediaQuery.viewInsetsOf(this.context).bottom;
+      final height = c.maxHeight + keyboard;
+      final fit = height >= _fitMinHeight;
+      return SingleChildScrollView(
+        child: SizedBox(
+          height: fit ? height : null,
+          child: _webPage(c.copyWith(maxHeight: height), fit: fit),
+        ),
+      );
+    },
+  );
+
+  /// Write in one column. [framed]: on a page that has the top bar already,
+  /// and no bar at the bottom.
+  Widget _writeColumn(
+    BoxConstraints c, {
+    bool framed = false,
+    bool nav = false,
+  }) {
+    final side = pageSide(c.maxWidth);
+    return Column(
+      children: [
+        Expanded(child: _mobileScroll(c, framed: framed)),
+        // Pinned: always on screen, and right above the keyboard when it is
+        // open.
+        Padding(
+          padding: EdgeInsets.fromLTRB(side, 8, side, 0),
+          child: _phoneColumn(
+            Rise(
+              delay: const Duration(milliseconds: 200),
+              child: _actionRow(web: false),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: nav
+              ? BottomNav.room
+              : framed
+              ? 16
+              : 12,
+        ),
+      ],
+    );
+  }
+
+  /// How tall the text box can be so the card fills the screen down to the
+  /// buttons (header, mode switch, card chrome, buttons and the phone's bar
+  /// take the rest). Smaller with the keyboard open.
+  double _phoneTextHeight(BoxConstraints c, {required bool framed}) {
+    var chrome = 381.0; // includes the floating bar
+    if (_showGlobe(c)) chrome += 116; // the globe
+    if (_mode == Mode.translate) chrome += 140; // language chips + tip
+    if (_hasResult) chrome += 60; // the "Your text | result" tabs
+    if (_error != null) chrome += 92; // what went wrong, below the box
+    if (framed) {
+      chrome -= 118; // neither the header nor the bar
+    } else if (widget.api == null || _keyboardOpen) {
+      chrome -= 85; // no bar
+    }
+    return (c.maxHeight - chrome).clamp(120.0, 760.0);
+  }
+
+  /// One column isn't wider than this.
+  Widget _phoneColumn(Widget child) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 860),
+      child: child,
+    ),
+  );
+
   /// Phone: the text box and, once there is one, the result beside it. The
   /// user swipes between the two cards (or taps the tabs above them).
-  Widget _mobileSlot(BoxConstraints c) {
+  Widget _mobileSlot(BoxConstraints c, {required bool framed}) {
     final result = !_hasResult
         ? null
         : AnimatedSwitcher(
@@ -1159,7 +1518,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         _showResult[_mode] = page == 1;
         _swipedOnce = true;
       }),
-      first: _inputCard(web: false, height: _phoneTextHeight(c)),
+      first: _inputCard(
+        web: false,
+        height: _phoneTextHeight(c, framed: framed),
+      ),
       second: result,
     );
   }
@@ -1228,15 +1590,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _mobileScroll(BoxConstraints c) {
+  Widget _mobileScroll(BoxConstraints c, {required bool framed}) {
+    final side = pageSide(c.maxWidth);
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      padding: EdgeInsets.fromLTRB(side, framed ? 4 : 8, side, 8),
       child: _phoneColumn(
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Rise(child: _mobileHeader()),
-            const SizedBox(height: 8),
+            if (!framed) ...[
+              Rise(child: _mobileHeader()),
+              const SizedBox(height: 8),
+            ],
             if (_showGlobe(c)) ...[_globeRow(), const SizedBox(height: 8)],
             Rise(delay: const Duration(milliseconds: 60), child: _modeBlock()),
             const SizedBox(height: 10),
@@ -1253,7 +1618,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ),
             Rise(
               delay: const Duration(milliseconds: 120),
-              child: _mobileSlot(c),
+              child: _mobileSlot(c, framed: framed),
             ),
             for (final w in _results(web: false)) ...[
               const SizedBox(height: 16),
@@ -1273,14 +1638,21 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (_phase == Phase.checking) return 'Working on it…';
     if (_phase == Phase.done) {
       if (_mode == Mode.correct) {
-        return _fixes == 0 ? 'Looks good already.' : '$_fixes fixes applied.';
+        return switch (_fixes) {
+          0 => 'Looks good already.',
+          1 => '1 fix applied.',
+          _ => '$_fixes fixes applied.',
+        };
       }
       if (_english?.isDefinition ?? false) {
         return 'Dictionary entry for one word.';
       }
       return 'Translated to $_translatedLang.';
     }
-    return _input.text.isEmpty ? 'Paste or type a line to get started.' : '';
+    if (_input.text.isEmpty) return 'Paste or type a line to get started.';
+    return _mode == Mode.translate
+        ? 'Pick a language, then press Translate.'
+        : 'Press Correct to fix it, or Tone to restyle it.';
   }
 
   Widget _globeRow() => Row(
@@ -1302,40 +1674,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   );
 
   /// Below this height the page can't fit, so it scrolls instead.
-  static const _fitMinHeight = 600.0;
-
-  Widget _webLayout(BoxConstraints c) {
-    // Fit the window: the text box takes whatever height is left, so the
-    // action button is always on screen without scrolling.
-    final fit = c.maxHeight >= _fitMinHeight;
-    return Stack(
-      children: [
-        ExcludeFocus(
-          excluding: _histOpen,
-          child: Column(
-            children: [
-              _webBar(),
-              Expanded(
-                child: _tab == AppTab.notes
-                    ? _webNotes()
-                    : _tab == AppTab.home
-                    ? _webHome()
-                    : fit
-                    ? _webPage(c, fit: true)
-                    : SingleChildScrollView(child: _webPage(c, fit: false)),
-              ),
-            ],
-          ),
-        ),
-        ..._webHistory(c),
-      ],
-    );
-  }
+  static const _fitMinHeight = 540.0;
 
   /// Wide page. [fit]: fills the window height exactly (text box stretches,
   /// results scroll in their own column); otherwise natural height.
   Widget _webPage(BoxConstraints c, {required bool fit}) {
-    final compact = c.maxHeight < 760; // short window: tighter spacing
+    final compact = c.maxHeight < 690; // short window: tighter spacing
     final left = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1380,7 +1724,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1800),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(24, 12, 24, fit ? 16 : 56),
+          padding: EdgeInsets.fromLTRB(
+            22,
+            _planner == null ? 12 : 4,
+            22,
+            fit ? 16 : 40,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1416,204 +1765,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       ),
     );
   }
-
-  /// Wide Home tab: header, then the wall in a readable column.
-  Widget _webHome() => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1800),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1280),
-                  child: _homeFeed(),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _homeFeed({bool title = true, double inset = 0}) => HomeFeed(
-    key: _homeKey,
-    showTitle: title,
-    bottomInset: inset,
-    api: widget.api!,
-    onAuthExpired: _signOut,
-    onSavedToNotes: () => _notesKey.currentState?.refresh(),
-  );
-
-  /// Wide Notes tab: header, then the list and editor side by side.
-  Widget _webNotes() => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1800),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [Expanded(child: _notesPage(wide: true))],
-        ),
-      ),
-    ),
-  );
-
-  Widget _notesPage({required bool wide, double inset = 0}) => NotesPage(
-    key: _notesKey,
-    api: widget.api!,
-    wide: wide,
-    bottomInset: inset,
-    onAuthExpired: _signOut,
-    onEditingChanged: (open) {
-      if (mounted && open != _noteOpen) setState(() => _noteOpen = open);
-    },
-  );
-
-  void _setTab(AppTab t) {
-    if (_tab == t) return;
-    _cancelVoice(); // don't keep recording behind the Notes page
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _tab = t;
-      _toneOpen = false;
-    });
-    widget.onTabChanged?.call(t);
-  }
-
-  /// Write | Notes switch: at the bottom on phones ([stretch]), in the
-  /// header (240 px) on wide screens. The open one is filled berry.
-  /// Home / Write / Notes. [stretch]: the phone's bottom bar (icon over
-  /// label); otherwise the wide header's text tabs.
-  static const _tabs = [
-    (AppTab.home, 'Feed', Icons.home_outlined, Icons.home_rounded),
-    (AppTab.write, 'Write', Icons.edit_outlined, Icons.edit_rounded),
-    (AppTab.notes, 'Notes', Icons.book_outlined, Icons.book_rounded),
-  ];
-
-  /// Feed | Write | Notes. Phones ([stretch]) get a floating capsule where
-  /// only the current tab shows its name; wide screens a switch in the header.
-  Widget _tabSwitch({bool stretch = false}) {
-    Widget seg(AppTab t, String label, IconData icon, IconData filled) {
-      final on = _tab == t;
-      final color = on ? TC.berryD : TC.muted;
-      final text = Text(
-        label,
-        style: inter(
-          size: stretch ? 12 : 14,
-          weight: on || !stretch ? FontWeight.w700 : FontWeight.w500,
-          color: color,
-        ),
-      );
-      return Semantics(
-        selected: on,
-        child: Pressable(
-          onTap: () => _setTab(t),
-          label: label,
-          radius: 30,
-          lift: false,
-          pressScale: 0.94,
-          child: stretch
-              // The current tab widens into a soft pill: icon and name.
-              ? AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  curve: easeOutSoft,
-                  height: 48,
-                  padding: EdgeInsets.symmetric(horizontal: on ? 22 : 18),
-                  decoration: BoxDecoration(
-                    color: on ? TC.track : TC.track.withValues(alpha: 0),
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  child: ExcludeSemantics(
-                    child: AnimatedSize(
-                      duration: const Duration(milliseconds: 260),
-                      curve: easeOutSoft,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            on ? filled : icon,
-                            size: 24,
-                            color: on ? TC.ink : TC.muted,
-                          ),
-                          if (on) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              label,
-                              style: inter(size: 14, weight: FontWeight.w700),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              : AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  height: 40,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: on ? TC.berryT : Colors.transparent,
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  child: ExcludeSemantics(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(icon, size: 18, color: color),
-                        const SizedBox(width: 8),
-                        text,
-                      ],
-                    ),
-                  ),
-                ),
-        ),
-      );
-    }
-
-    if (stretch) {
-      return Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: TC.card,
-          borderRadius: BorderRadius.circular(34),
-          border: Border.all(color: TC.edge),
-          boxShadow: TC.shadow,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (i, (t, label, icon, filled)) in _tabs.indexed) ...[
-              if (i > 0) const SizedBox(width: 6),
-              seg(t, label, icon, filled),
-            ],
-          ],
-        ),
-      );
-    }
-    return Container(
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: TC.track,
-        borderRadius: BorderRadius.circular(34),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (i, (t, label, icon, filled)) in _tabs.indexed) ...[
-            if (i > 0) const SizedBox(width: 2),
-            seg(t, label, icon, filled),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- pieces
 
   // ------------------------------------------------- new-post notifications
 
@@ -1707,7 +1858,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
         title: Text('Turn on notifications?', style: grotesk(size: 20)),
         content: Text(
-          'Get a notification when someone shares a new post in Feed.',
+          'Get your reminders, and hear about new posts in Feed.',
           style: inter(size: 14, height: 1.5, color: TC.muted),
         ),
         actions: [
@@ -1738,19 +1889,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (menu.mounted) Navigator.pop(menu);
     if (!mounted) return;
     if (permission == 'granted') _watchPosts();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(switch (permission) {
-          'granted' =>
-            "Notifications are on: you'll hear about new Feed posts while "
-                'Thinklet is open. To turn them off, use the browser\'s site '
-                'settings.',
-          _ =>
-            'Notifications are blocked. Allow them in the browser\'s site '
-                'settings (the icon left of the address), then reload.',
-        }),
-      ),
-    );
+    _toast(switch (permission) {
+      'granted' =>
+        'Notifications are on: reminders and new Feed posts show up while '
+            'Thinklet is open. To turn them off, use the browser\'s site '
+            'settings.',
+      _ =>
+        'Notifications are blocked. Allow them in the browser\'s site '
+            'settings (the icon left of the address), then reload.',
+    });
   }
 
   /// Signed in to the backend: the profile menu holds theme and sign out.
@@ -1764,7 +1911,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: Pressable(
         onTap: _openProfile,
         label: 'Profile',
-        radius: 12,
+        radius: 21,
         child: Container(
           width: 42,
           height: 42,
@@ -1786,10 +1933,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
-  /// Phones get the design's bottom sheets; wide screens a panel under the
-  /// header buttons.
-  bool get _phone => MediaQuery.sizeOf(context).width < 700;
-
   /// A titled panel with a close button: bottom sheet on phones, top-right
   /// card on wide screens. [body] gets the panel's own context.
   Future<T?> _openPanel<T>({
@@ -1806,27 +1949,21 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             Expanded(
               child: Semantics(
                 header: true,
-                child: Text(
-                  title,
-                  style: inter(size: 20, weight: FontWeight.w600),
-                ),
+                child: Text(title, style: grotesk(size: 20)),
               ),
             ),
-            Transform.translate(
-              offset: const Offset(10, 0),
-              child: RoundIconButton(
-                icon: Icons.close_rounded,
-                label: closeLabel,
-                onTap: () => Navigator.pop(c),
-              ),
+            DotButton(
+              icon: Icons.close_rounded,
+              label: closeLabel,
+              onTap: () => Navigator.pop(c),
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         Flexible(child: body(c)),
       ],
     );
-    if (_phone) {
+    if (isPhone(context)) {
       return showModalBottomSheet<T>(
         context: context,
         isScrollControlled: true,
@@ -1838,7 +1975,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           valueListenable: AppTheme.dark,
           builder: (c, _, _) => Material(
             color: TC.card,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             clipBehavior: Clip.antiAlias,
             child: SafeArea(
               top: false,
@@ -1886,13 +2023,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               builder: (c, _, _) => Material(
                 color: TC.card,
                 elevation: 8,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(28),
                 child: Container(
                   width: 360,
                   constraints: const BoxConstraints(maxHeight: 520),
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(28),
                     border: Border.all(color: TC.line),
                   ),
                   child: content(c),
@@ -1935,8 +2072,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                           name.isEmpty ? '?' : name[0].toUpperCase(),
                           style: inter(
                             size: 21,
-                            weight: FontWeight.w600,
-                            color: Colors.white,
+                            weight: FontWeight.w800,
+                            color: TC.onBerry,
                           ),
                         ),
                       ),
@@ -1988,7 +2125,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   trailing: ExcludeSemantics(
                     child: Switch(
                       value: notifier.permission == 'granted',
-                      activeTrackColor: TC.berry,
                       onChanged: (_) => _notificationsTapped(c),
                     ),
                   ),
@@ -2062,7 +2198,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         child: Pressable(
           onTap: on ? null : AppTheme.toggle,
           label: 'Switch to ${label.toLowerCase()} mode',
-          radius: 8,
+          radius: 17,
           lift: false,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
@@ -2070,7 +2206,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: on ? TC.card : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(17),
             ),
             child: ExcludeSemantics(
               child: Row(
@@ -2121,7 +2257,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 color: TC.track,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -2216,12 +2352,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       title: 'Notifications',
       closeLabel: 'Close notifications',
       body: (c) => alerts.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text(
-                'Nothing yet. When someone mentions you with @ in a post, '
-                'it shows here for 24 hours.',
-                style: inter(size: 14, height: 1.5, color: TC.muted),
+          ? const SingleChildScrollView(
+              child: EmptyState(
+                title: 'Nothing yet',
+                text:
+                    'When someone mentions you with @ in a post, it shows '
+                    'here for 24 hours.',
+                size: 110,
               ),
             )
           : ListView(
@@ -2333,7 +2470,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
-  /// Phone header: brand, then History (on Write), the bell and profile.
+  /// Phone header: the page's name, then its buttons.
   Widget _mobileHeader() => Row(
     children: [
       // Takes the free space (so the buttons sit at the right edge) and
@@ -2346,43 +2483,24 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             // The page's name sits here, so the page needs no title row.
             child: Semantics(
               header: true,
-              child: Brand(
-                title: !_signedIn
-                    ? null
-                    : switch (_tab) {
-                        AppTab.home => 'Feed',
-                        AppTab.write => 'Write',
-                        AppTab.notes => 'Notes',
-                      },
-              ),
+              child: Brand(title: _signedIn ? _tab.label : null),
             ),
           ),
         ),
       ),
-      if (!_signedIn) const ThemeToggle(),
-      if (!_signedIn || _tab == AppTab.write) ...[
-        _historyButton(),
+      if (!_signedIn) ...[const ThemeToggle(), const SizedBox(width: 8)],
+      if (!_signedIn || _tab == AppTab.write) _historyButton(),
+      // Notes and Feed have a search of their own right below.
+      if (_planner != null && _tab != AppTab.notes && _tab != AppTab.home) ...[
         const SizedBox(width: 8),
+        RoundIconButton(
+          filled: true,
+          border: true,
+          icon: Icons.search_rounded,
+          label: 'Search',
+          onTap: _search,
+        ),
       ],
-      if (_signedIn) ...[
-        _bellButton(),
-        const SizedBox(width: 8),
-        _profileButton(),
-      ],
-    ],
-  );
-
-  /// Wide header: brand, Home/Write/Notes, then theme, history, bell and
-  /// profile. It sits in the full-width bar from [_webBar].
-  Widget _webHeader() => Row(
-    children: [
-      const Brand(web: true),
-      const SizedBox(width: 28),
-      if (widget.api != null) _tabSwitch(),
-      const Spacer(),
-      const ThemeToggle(),
-      const SizedBox(width: 8),
-      _historyButton(),
       if (_signedIn) ...[
         const SizedBox(width: 8),
         _bellButton(),
@@ -2392,9 +2510,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ],
   );
 
-  /// The design's web header: a floating rounded bar.
-  /// Flush with the top of the window, edge to edge; only its contents keep
-  /// the page's width and side margins.
+  /// Without the planner's pages: flush with the top of the window, edge to
+  /// edge; only its contents keep the page's width and side margins.
   Widget _webBar() => Container(
     decoration: BoxDecoration(
       color: TC.card,
@@ -2405,7 +2522,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         constraints: const BoxConstraints(maxWidth: 1800),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          child: Rise(child: _webHeader()),
+          child: Rise(
+            child: Row(
+              children: [
+                const Brand(web: true),
+                const Spacer(),
+                const ThemeToggle(),
+                const SizedBox(width: 8),
+                _historyButton(),
+              ],
+            ),
+          ),
         ),
       ),
     ),
@@ -2442,7 +2569,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: TC.track,
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BorderRadius.circular(22),
             ),
             child: Stack(
               children: [
@@ -2458,7 +2585,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: TC.card,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(19),
                         boxShadow: const [
                           BoxShadow(
                             color: Color(0x1F000000),
@@ -2532,7 +2659,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: Pressable(
         onTap: onTap,
         label: label,
-        radius: 8,
+        radius: 19,
         lift: false,
         pressScale: 0.97,
         child: SizedBox(
@@ -2570,7 +2697,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: TC.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: checking ? TC.berry : TC.edge),
         boxShadow: TC.shadow,
       ),
@@ -2758,7 +2885,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     constraints: const BoxConstraints(minWidth: 190),
     menuPadding: const EdgeInsets.symmetric(vertical: 6),
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(20),
       side: BorderSide(color: TC.line),
     ),
     onSelected: (l) => setState(() => _speakIn = l),
@@ -2792,10 +2919,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ],
     child: Container(
       height: 44,
-      padding: const EdgeInsets.only(left: 12, right: 8),
+      padding: const EdgeInsets.only(left: 14, right: 9),
       decoration: BoxDecoration(
         color: TC.card,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: TC.line),
       ),
       child: Row(
@@ -2915,7 +3042,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: TC.rose,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2934,30 +3061,23 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   );
 
   Widget _hint({required bool web}) {
-    final text = _mode == Mode.translate
-        ? 'Pick a language and press Translate. Tip: choose English and type '
-              'one word to get its meaning.'
-        : 'Press Correct to fix the grammar, or Tone to rewrite it in the style you need.';
+    final translate = _mode == Mode.translate;
     return CustomPaint(
-      painter: _DashedBorderPainter(),
+      painter: DashPainter(TC.veil2, radius: 24),
       child: Container(
         constraints: const BoxConstraints(minHeight: 240),
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         alignment: Alignment.center,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BobDots(),
-            const SizedBox(height: 14),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 300),
-              child: Text(
-                text,
-                textAlign: TextAlign.center,
-                style: inter(size: 15, height: 1.5, color: TC.muted),
-              ),
-            ),
-          ],
+        child: EmptyState(
+          title: translate ? 'Say it in another language' : 'Your result',
+          text: translate
+              ? 'Pick a language and press Translate. Tip: choose English and '
+                    'type one word to get its meaning.'
+              : 'Press Correct to fix the grammar, or Tone to rewrite it in '
+                    'the style you need.',
+          prop: Prop.pencil,
+          color: translate ? 'sky' : 'lilac',
+          size: 116,
         ),
       ),
     );
@@ -3012,7 +3132,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
         decoration: BoxDecoration(
           color: TC.mint,
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: BorderRadius.circular(5),
         ),
         child: Text(t, style: fx),
       ),
@@ -3122,7 +3242,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: TC.card,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(24),
       border: Border.all(color: TC.line),
     ),
     child: Column(
@@ -3132,7 +3252,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           children: [
             Icon(Icons.auto_awesome_outlined, size: 15, color: TC.muted),
             const SizedBox(width: 6),
-            Text('BETTER WAY TO SAY IT', style: capsLabel()),
+            Text('Better way to say it', style: capsLabel()),
           ],
         ),
         const SizedBox(height: 10),
@@ -3464,7 +3584,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
               ),
             ),
-            RoundIconButton(
+            DotButton(
               icon: Icons.close_rounded,
               label: 'Close tone suggestions',
               onTap: _closeTone,
@@ -3488,7 +3608,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_tone.toUpperCase(), style: capsLabel()),
+                Text(_tone, style: capsLabel()),
                 const SizedBox(height: 8),
                 preview,
               ],
@@ -3540,7 +3660,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: Pressable(
         onTap: () => _pickTone(t.name),
         label: t.name,
-        radius: 10,
+        radius: 18,
         lift: false,
         pressScale: 0.98,
         child: AnimatedContainer(
@@ -3549,7 +3669,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             color: on ? TC.track : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(18),
           ),
           child: ExcludeSemantics(
             child: Row(
@@ -3624,7 +3744,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   decoration: BoxDecoration(
                     color: TC.card,
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(14),
+                      top: Radius.circular(28),
                     ),
                   ),
                   child: SafeArea(
@@ -3698,13 +3818,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   onTap: () =>
                       _removeHistory(_history.map((h) => h.id).toList()),
                   label: 'Delete all',
-                  radius: 12,
+                  radius: 22,
                   child: Container(
                     height: 44,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(
                       color: TC.rose,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(22),
                     ),
                     child: ExcludeSemantics(
                       child: Row(
@@ -3739,32 +3859,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           const SizedBox(height: 14),
           Expanded(
             child: _history.isEmpty
-                ? Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: TC.berryT,
-                        ),
-                        child: Icon(
-                          Icons.history_rounded,
-                          size: 30,
-                          color: TC.berryD,
-                        ),
+                ? const Center(
+                    child: SingleChildScrollView(
+                      child: EmptyState(
+                        title: 'Nothing here yet',
+                        text:
+                            'Lines you correct, translate or rewrite are '
+                            'saved here for 30 days.',
+                        prop: Prop.pencil,
                       ),
-                      const SizedBox(height: 14),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 250),
-                        child: Text(
-                          'Nothing here yet. Lines you correct, translate or rewrite are saved here for 30 days.',
-                          textAlign: TextAlign.center,
-                          style: inter(size: 14, height: 1.5, color: TC.muted),
-                        ),
-                      ),
-                    ],
+                    ),
                   )
                 : ListView(
                     children: [for (final h in _history) _historyTile(h)],
@@ -3797,7 +3901,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
                       decoration: BoxDecoration(
                         color: TC.card,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: TC.line),
                       ),
                       child: Row(
@@ -3806,7 +3910,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             child: Pressable(
                               onTap: () => _restore(h),
                               label: 'Use this line again',
-                              radius: 12,
+                              whole: false,
+                              radius: 16,
                               lift: false,
                               pressScale: 0.98,
                               child: Padding(
@@ -4355,31 +4460,6 @@ class _SwipeRecognizer extends HorizontalDragGestureRecognizer {
     final dx = globalDistanceMoved.abs();
     return dx > 6 && dx > _dy.abs() * 1.3;
   }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(12),
-    );
-    final path = Path()..addRRect(rrect.deflate(0.5));
-    final paint = Paint()
-      ..color = TC.veil2
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    for (final metric in path.computeMetrics()) {
-      var d = 0.0;
-      while (d < metric.length) {
-        canvas.drawPath(metric.extractPath(d, d + 4), paint);
-        d += 8;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Asks for a new username and saves it. Owns its text controller so it

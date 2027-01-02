@@ -233,10 +233,29 @@ class ClaudeService {
     }
   }
 
+  /// An answer that follows a JSON [schema], for the planner. It thinks a
+  /// little longer than the writing tools do.
+  Future<Map<String, dynamic>> structured(
+    String system,
+    String text,
+    Map<String, dynamic> schema,
+  ) async {
+    final raw = await _send(system, text, schema: schema, effort: 'medium');
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      // Cut short, most likely: too much for one answer.
+      throw ClaudeException(
+        'That was too much at once. Try again with a little less.',
+      );
+    }
+  }
+
   Future<String> _send(
     String system,
     String text, {
     Map<String, dynamic>? schema,
+    String effort = 'low',
   }) async {
     final http.Response response;
     try {
@@ -258,7 +277,7 @@ class ClaudeService {
           'model': _model,
           'max_tokens': 16000,
           'output_config': {
-            'effort': 'low',
+            'effort': effort,
             if (schema != null)
               'format': {'type': 'json_schema', 'schema': schema},
           },

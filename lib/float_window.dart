@@ -17,12 +17,14 @@ abstract class FloatWindow {
   bool get ownPane => false;
 
   /// Opens the floating window. In a browser this must be called straight
-  /// from the tap, before anything is awaited.
+  /// from the tap, before anything is awaited. [onTick] comes every second,
+  /// also while the app's own tab is hidden and its timers are slowed down.
   Future<FloatPane> openPane(
     FloatContent content, {
     required void Function(String title, String body) onEdit,
     required VoidCallback onClosed,
     VoidCallback? onAction,
+    VoidCallback? onTick,
   }) => throw UnsupportedError('No floating window here.');
 
   /// Shrinks the window and keeps it on top.
@@ -37,8 +39,9 @@ String cssColor(Color c) =>
     'rgb(${(c.r * 255).round()}, ${(c.g * 255).round()}, '
     '${(c.b * 255).round()})';
 
-/// A note (editable), a Home post (read only) or the Write box.
-enum FloatKind { note, post, write }
+/// A note (editable), a Home post (read only), the Write box or the focus
+/// timer.
+enum FloatKind { note, post, write, timer }
 
 /// What the floating window shows. Colours are CSS colours.
 class FloatContent {
@@ -53,6 +56,7 @@ class FloatContent {
     this.action = '',
     this.result = '',
     this.status = '',
+    this.share = 0,
   });
   final FloatKind kind;
 
@@ -60,6 +64,9 @@ class FloatContent {
   final String action;
   final String result;
   final String status;
+
+  /// Timer: how much of it has passed, 0 to 1.
+  final double share;
   final String title;
   final String body;
   final bool checklist;

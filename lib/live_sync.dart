@@ -30,9 +30,9 @@ class _WebSocket implements LiveSocket {
   int? get closeCode => _ch.closeCode;
 }
 
-/// Live sync over a WebSocket to Pusher Channels: when notes, folders or
-/// history change on another device or tab, the server announces it and
-/// [onEvent] gets "notes" or "history" (both after a reconnect, in case
+/// Live sync over a WebSocket to Pusher Channels: when something changes on
+/// another device or tab, the server announces it and [onEvent] gets what it
+/// was, e.g. "notes" or "planner" (all of them after a reconnect, in case
 /// something was missed). Does nothing if the server has no live sync set up.
 ///
 /// Protocol: https://pusher.com/docs/channels/library_auth_reference/pusher-websockets-protocol/
@@ -123,6 +123,7 @@ class LiveSync {
         // Back after a drop: changes made meanwhile were missed.
         if (_rejoining) {
           _rejoining = false;
+          onEvent('planner');
           onEvent('notes');
           onEvent('history');
           onEvent('posts');

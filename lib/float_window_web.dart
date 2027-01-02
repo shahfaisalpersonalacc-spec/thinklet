@@ -42,12 +42,15 @@ class _BrowserFloatWindow extends FloatWindow {
     required void Function(String title, String body) onEdit,
     required VoidCallback onClosed,
     VoidCallback? onAction,
+    VoidCallback? onTick,
   }) async {
     final win = await _documentPip
         .requestWindow(_PipOptions(width: 340, height: 420))
         .toDart;
     final pane = _BrowserPane(win, content, onEdit, onAction);
     win.addEventListener('pagehide', ((web.Event _) => onClosed()).toJS);
+    // package:web has the time as the second argument, named otherwise.
+    if (onTick != null) win.setInterval((() => onTick()).toJS, 1000.toJS);
     return pane;
   }
 }
@@ -90,6 +93,8 @@ class _BrowserPane extends FloatPane {
         body.appendChild(_holder);
       case FloatKind.write:
         _buildWrite();
+      case FloatKind.timer:
+        _buildTimer();
     }
     show(content);
   }
@@ -143,7 +148,12 @@ class _BrowserPane extends FloatPane {
     t
       ..placeholder = 'Type or paste your text…'
       ..setAttribute('aria-label', 'Your text');
-    _style(t, {'flex': '1', 'min-height': '70px', 'resize': 'none'});
+    _style(t, {
+      'flex': '1',
+      'min-height': '70px',
+      'resize': 'none',
+      'scrollbar-width': 'none',
+    });
     t.addEventListener('input', _changed);
     _text = t;
     _action = _button('Correct', () => _onAction?.call());
@@ -166,6 +176,72 @@ class _BrowserPane extends FloatPane {
       ..appendChild(_action)
       ..appendChild(_result)
       ..appendChild(_copyResult);
+  }
+
+  late final web.HTMLDivElement _ring;
+  late final web.HTMLDivElement _time;
+
+  /// The focus timer: a ring with the time in it, what it's for, a button.
+  void _buildTimer() {
+    _ring = _make<web.HTMLDivElement>('div');
+    _style(_ring, {
+      'width': 'min(68vw, 52vh)',
+      'aspect-ratio': '1',
+      'border-radius': '50%',
+      'display': 'grid',
+      'place-items': 'center',
+    });
+    _time = _make<web.HTMLDivElement>('div');
+    _style(_time, {
+      'width': '88%',
+      'aspect-ratio': '1',
+      'border-radius': '50%',
+      'display': 'grid',
+      'place-items': 'center',
+      'font-size': 'min(17vw, 13vh)',
+      'font-weight': '800',
+      'font-variant-numeric': 'tabular-nums',
+    });
+    _ring.appendChild(_time);
+    _result = _make<web.HTMLDivElement>('div');
+    _style(_result, {
+      'font-size': '15px',
+      'font-weight': '600',
+      'text-align': 'center',
+      'overflow-wrap': 'anywhere',
+    });
+    _action = _button('Start', () => _onAction?.call());
+    _style(_action, {
+      'align-self': 'center',
+      'border': 'none',
+      'border-radius': '22px',
+      'background': '#a78bff',
+      'color': '#17171f',
+      'font-size': '15px',
+      'font-weight': '700',
+      'padding': '11px 28px',
+    });
+    final body = _win.document.body!;
+    _style(body, {
+      'align-items': 'center',
+      'justify-content': 'center',
+      'gap': '16px',
+    });
+    body
+      ..appendChild(_ring)
+      ..appendChild(_result)
+      ..appendChild(_action);
+  }
+
+  void _showTimer(FloatContent c) {
+    _ring.style.setProperty(
+      'background',
+      'conic-gradient(#a78bff ${c.share}turn, rgb(255 255 255 / .12) 0)',
+    );
+    _time.style.setProperty('background', c.background);
+    _time.textContent = c.body;
+    _result.textContent = c.title;
+    _action.textContent = c.action;
   }
 
   void _showWrite(FloatContent c) {
@@ -262,6 +338,7 @@ class _BrowserPane extends FloatPane {
     _style(body, {'background': c.background, 'color': c.ink});
     if (c.kind == FloatKind.post) return _showPost(c);
     if (c.kind == FloatKind.write) return _showWrite(c);
+    if (c.kind == FloatKind.timer) return _showTimer(c);
     _bare(_title);
     if (_title.value != c.title) _title.value = c.title;
     final built = _text != null || _rows.isNotEmpty;

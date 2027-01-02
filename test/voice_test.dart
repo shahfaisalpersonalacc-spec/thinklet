@@ -148,7 +148,7 @@ void main() {
     speech.say('i going home', done: true);
     await settle(tester);
     expect(asked.single, contains('i going home'));
-    expect(find.text('BETTER WAY TO SAY IT'), findsOneWidget);
+    expect(find.text('Better way to say it'), findsOneWidget);
     expect(find.text("I'm heading home."), findsOneWidget);
   });
 
@@ -223,6 +223,7 @@ void main() {
     speech.say('i going home', done: true);
     await settle(tester);
     expect(asked.single, contains('i going home'));
+    await tester.pump(const Duration(seconds: 10)); // the plugin's own timer
   });
 
   testWidgets('record, stop, record again right away: both work', (

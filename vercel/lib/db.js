@@ -27,6 +27,8 @@ export const HISTORY_DAYS = 30;
 export const POST_DAYS = 30;
 /** Notifications older than this are deleted. */
 export const NOTIFY_HOURS = 24;
+/** Tasks finished and focus sessions logged longer ago are not sent any more. */
+export const PLANNER_DAYS = 200;
 
 let repo;
 
@@ -122,7 +124,28 @@ const SCHEMA = [
      read boolean not null default false,
      created_at timestamptz not null default now())`,
   `create index if not exists notifications_user on notifications (user_id, created_at desc)`,
+  // The planner: tasks, events, habits, goals, lists and focus sessions. What
+  // each kind holds in data is checked in lib/planner.js.
+  `create table if not exists planner (
+     id uuid primary key,
+     user_id uuid not null references users(id) on delete cascade,
+     kind text not null,
+     data jsonb not null default '{}',
+     created_at timestamptz not null default now(),
+     updated_at timestamptz not null default now())`,
+  `create index if not exists planner_user on planner (user_id, created_at)`,
 ];
+
+/** What's still sent of the planner ($2 is the first day that counts): not the
+ *  tasks finished and focus sessions logged before that. A task that repeats
+ *  or belongs to a goal stays, as it still counts there. */
+const SENT = `not (kind = 'task' and coalesce(data->>'done_at', '9999') < $2
+      and coalesce(data->>'repeat', 'none') = 'none' and data->>'goal_id' is null)
+    and not (kind = 'focus' and data->>'day' < $2)`;
+
+/** The day [n] days before [now], "2027-01-02". */
+export const daysAgo = (n, now = Date.now()) =>
+  new Date(now - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** Escape LIKE wildcards so a search for "50%" means the text "50%". */
 const likeText = (q) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -131,7 +154,12 @@ function sqlRepo(sql) {
   let ready;
   const q = async (text, params = []) => {
     ready ??= (async () => {
-      for (const s of SCHEMA) await sql.query(s);
+      for (const s of SCHEMA) {
+        await sql.query(s).catch((e) => {
+          // Two servers started at once: the other one has just made it.
+          if (!/already exists|duplicate key/.test(e.message)) throw e;
+        });
+      }
     })().catch((e) => {
       ready = undefined; // retry on the next request
       throw e;
@@ -365,6 +393,56 @@ function sqlRepo(sql) {
           anyone ? [id] : [id, uid],
         )
       ).length > 0,
+
+    // ----------------------------------------------------------- planner
+    listPlanner: (uid) =>
+      q(`select * from planner where user_id = $1 and ${SENT} order by created_at`, [
+        uid,
+        daysAgo(PLANNER_DAYS),
+      ]),
+
+    /** {total, sent}: how many items there are, and how many are still sent. */
+    countPlanner: (uid) =>
+      one(
+        `select count(*)::int as total, (count(*) filter (where ${SENT}))::int as sent
+         from planner where user_id = $1`,
+        [uid, daysAgo(PLANNER_DAYS)],
+      ),
+
+    getPlanner: (uid, id) => one('select * from planner where id = $1 and user_id = $2', [id, uid]),
+
+    /** Adds [rows] ({id, kind, data}); one sent twice (a retry) is added once.
+     *  A millisecond apart, so that things added together keep their order. */
+    addPlanner: async (uid, rows) => {
+      await q(
+        `insert into planner (id, user_id, kind, data, created_at)
+         select (x->>'id')::uuid, $1, x->>'kind', x->'data', now() + n * interval '1 ms'
+         from jsonb_array_elements($2::jsonb) with ordinality as t(x, n)
+         on conflict (id) do nothing`,
+        [uid, JSON.stringify(rows)],
+      );
+      return q('select * from planner where user_id = $1 and id = any($2::uuid[])', [
+        uid,
+        rows.map((r) => r.id),
+      ]);
+    },
+
+    /** Merges [patch] in one statement, so two devices can't undo each other:
+     *  null removes a field, and `log` is merged day by day. */
+    updatePlanner: (uid, id, patch) =>
+      one(
+        `update planner set updated_at = now(), data = jsonb_strip_nulls(
+           data || $3::jsonb ||
+           case when jsonb_typeof($3::jsonb->'log') = 'object'
+             then jsonb_build_object('log', coalesce(data->'log', '{}') || ($3::jsonb->'log'))
+             else '{}' end)
+         where id = $1 and user_id = $2 returning *`,
+        [id, uid, JSON.stringify(patch)],
+      ),
+
+    deletePlanner: async (uid, id) =>
+      (await q('delete from planner where id = $1 and user_id = $2 returning id', [id, uid]))
+        .length > 0,
 
     // ----------------------------------------------------------- folders
     listFolders: (uid) =>

@@ -13,6 +13,7 @@ class Pressable extends StatefulWidget {
     required this.child,
     this.onTap,
     this.label,
+    this.whole = true,
     this.radius = 16,
     this.lift = true,
     this.pressScale = 0.95,
@@ -21,6 +22,10 @@ class Pressable extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
   final String? label;
+
+  /// [label] says it all, so a screen reader skips what's inside. Not for a
+  /// card with buttons or text of its own.
+  final bool whole;
   final double radius;
   final bool lift;
   final double pressScale;
@@ -74,7 +79,10 @@ class _PressableState extends State<Pressable> {
                       border: Border.all(color: TC.berry, width: 2),
                     )
                   : null,
-              child: widget.child,
+              child: ExcludeSemantics(
+                excluding: widget.whole && widget.label != null,
+                child: widget.child,
+              ),
             ),
           ),
         ),
@@ -203,14 +211,14 @@ class _LogoPainter extends CustomPainter {
   const _LogoPainter(this.dark);
   final bool dark;
 
-  static const _indigo = Color(0xFF4F46E5);
+  static const _violet = Color(0xFF6D4AFF);
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 64);
     canvas.drawRRect(
       RRect.fromLTRBR(6, 7, 58, 47, const Radius.circular(13)),
-      Paint()..color = _indigo,
+      Paint()..color = _violet,
     );
     canvas.drawPath(
       Path()
@@ -224,7 +232,7 @@ class _LogoPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawCircle(const Offset(14, 56), 5, Paint()..color = _indigo);
+    canvas.drawCircle(const Offset(14, 56), 5, Paint()..color = _violet);
   }
 
   @override
@@ -270,32 +278,39 @@ class Brand extends StatelessWidget {
   );
 }
 
-/// Three still dots used in empty/hint states.
-class BobDots extends StatelessWidget {
-  const BobDots({super.key});
+/// A phone, also held sideways: it's wide then, but has hardly any height.
+bool isPhone(BuildContext context) {
+  final screen = MediaQuery.sizeOf(context);
+  return screen.width < 700 || screen.width < 960 && screen.height < 500;
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final colors = [TC.berry, TC.butterD, TC.line];
-    return ExcludeSemantics(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < 3; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: colors[i],
-                shape: BoxShape.circle,
-              ),
-            ),
-          ],
-        ],
+/// A short message at the bottom: above the phone's bar, or in the middle of
+/// a wide screen. [action] is a button that runs [onAction]. [above]: how much
+/// more room there must be under it on a phone.
+void showMessage(
+  BuildContext context,
+  String text, {
+  String? action,
+  VoidCallback? onAction,
+  double above = 0,
+}) {
+  final phone = isPhone(context);
+  // The keyboard takes the bar's place.
+  final bar = MediaQuery.viewInsetsOf(context).bottom > 0 ? 12.0 : 84.0;
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        margin: phone ? EdgeInsets.fromLTRB(14, 0, 14, bar + above) : null,
+        width: phone ? null : 440,
+        duration: Duration(seconds: action == null ? 5 : 9),
+        persist: false, // goes by itself, with a button too
+        action: action == null
+            ? null
+            : SnackBarAction(label: action, onPressed: onAction ?? () {}),
       ),
     );
-  }
 }
 
 /// Pulsing status dot.
@@ -443,7 +458,7 @@ class _SkeletonCardsState extends State<SkeletonCards>
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 border: Border.all(color: TC.line),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(24),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -699,16 +714,16 @@ class ChoiceChipButton extends StatelessWidget {
       child: Pressable(
         onTap: onTap,
         label: label,
-        radius: 10,
+        radius: 22,
         lift: false,
         pressScale: 0.93,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: selected ? on : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(22),
           ),
           child: Center(
             widthFactor: 1,
@@ -736,7 +751,7 @@ enum PillStyle {
   plain, // card, no line
 }
 
-/// The design's button: icon + label, gently rounded corners.
+/// The design's button: icon + label in a round pill.
 class PillButton extends StatelessWidget {
   const PillButton({
     super.key,
@@ -774,42 +789,48 @@ class PillButton extends StatelessWidget {
       child: Pressable(
         onTap: enabled ? onTap : null,
         label: semanticsLabel ?? label,
-        radius: 14,
+        radius: height / 2,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           height: height,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: height < 40 ? 14 : 20),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(height / 2),
             border: line == null ? null : Border.all(color: line),
           ),
-          // Shrinks to its label when free (the floating New note button);
-          // fills the width when its parent sets one.
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (busy) ...[
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: fg),
-                ),
-                const SizedBox(width: 8),
-              ] else if (icon != null) ...[
-                Icon(icon, size: 17, color: fg),
-                const SizedBox(width: 8),
-              ],
-              Flexible(
-                child: Text(
+          // As wide as its label when free (the floating New note button);
+          // fills the width when its parent sets one. Too narrow: the label
+          // gets smaller.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              children: [
+                if (busy) ...[
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: fg,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ] else if (icon != null) ...[
+                  Icon(icon, size: 17, color: fg),
+                  const SizedBox(width: 8),
+                ],
+                Text(
                   label,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: inter(size: 15, weight: FontWeight.w800, color: fg),
+                  style: inter(
+                    size: height < 40 ? 13.5 : 15,
+                    weight: FontWeight.w700,
+                    color: fg,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -845,14 +866,14 @@ class CopyButton extends StatelessWidget {
       child: Pressable(
         onTap: enabled ? onTap : null,
         label: copied ? 'Copied' : label,
-        radius: 12,
+        radius: height / 2,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           height: height,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(height / 2),
             border: plain ? Border.all(color: TC.edge) : null,
           ),
           child: Row(
@@ -867,7 +888,11 @@ class CopyButton extends StatelessWidget {
                   copied ? 'Copied' : label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: inter(size: 15, weight: FontWeight.w800, color: fg),
+                  style: inter(
+                    size: height < 40 ? 13.5 : 15,
+                    weight: FontWeight.w700,
+                    color: fg,
+                  ),
                 ),
               ),
             ],
@@ -927,7 +952,7 @@ class RoundIconButton extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       label: label,
-      radius: 14,
+      radius: 22,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -935,7 +960,7 @@ class RoundIconButton extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
+              shape: BoxShape.circle,
               color: filled ? TC.card : Colors.transparent,
               border: border ? Border.all(color: TC.edge) : null,
             ),
@@ -994,13 +1019,13 @@ class ThemeToggle extends StatelessWidget {
   }
 }
 
-/// Surface card used by result/tone panels: card, 1 px line, 16 radius.
+/// The card everything sits on: flat, round corners, a hairline rim.
 class PanelCard extends StatelessWidget {
   const PanelCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.radius = 20,
+    this.radius = 24,
     this.color,
     this.borderColor,
   });
@@ -1021,7 +1046,6 @@ class PanelCard extends StatelessWidget {
         border: borderColor == Colors.transparent
             ? null
             : Border.all(color: borderColor ?? TC.edge),
-        boxShadow: TC.shadow,
       ),
       child: child,
     );
@@ -1164,17 +1188,17 @@ class _GlobePainter extends CustomPainter {
     final r = s * 0.34;
     final t = clock.value;
 
-    final line = dark ? const Color(0x6BAAACFF) : const Color(0x6B4F46E5);
-    final arc = dark ? const Color(0xF2C9CBFF) : const Color(0xE64F46E5);
-    final glow = dark ? const Color(0xCC8E8CFF) : const Color(0x8C4F46E5);
-    final light = dark ? const Color(0xFFE4E5FF) : const Color(0xFF4F46E5);
+    final line = dark ? const Color(0x6BAAACFF) : const Color(0x6B6D4AFF);
+    final arc = dark ? const Color(0xF2C9CBFF) : const Color(0xE66D4AFF);
+    final glow = dark ? const Color(0xCC8E8CFF) : const Color(0x8C6D4AFF);
+    final light = dark ? const Color(0xFFE4E5FF) : const Color(0xFF6D4AFF);
 
     // The soft ball behind the wires, its rim and its glowing middle.
     canvas.drawCircle(
       centre.translate(0, dark ? 0 : s * 0.05),
       r * 0.95,
       Paint()
-        ..color = dark ? const Color(0x556E6CF5) : const Color(0x383730A3)
+        ..color = dark ? const Color(0x556E6CF5) : const Color(0x384B2BD6)
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.07),
     );
     canvas.drawCircle(
@@ -1188,7 +1212,7 @@ class _GlobePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
-        ..color = dark ? const Color(0x29AAACFF) : const Color(0x244F46E5),
+        ..color = dark ? const Color(0x29AAACFF) : const Color(0x246D4AFF),
     );
     canvas.drawCircle(
       centre,
@@ -1354,7 +1378,7 @@ class _GlobePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
-        ..color = dark ? const Color(0x66AAACFF) : const Color(0x404F46E5),
+        ..color = dark ? const Color(0x66AAACFF) : const Color(0x406D4AFF),
     );
     final text = TextPainter(
       text: TextSpan(
@@ -1363,7 +1387,7 @@ class _GlobePainter extends CustomPainter {
           fontFamily: 'Manrope',
           fontSize: side * 0.53,
           fontWeight: FontWeight.w700,
-          color: dark ? const Color(0xFFC9CBFF) : const Color(0xFF3730A3),
+          color: dark ? const Color(0xFFC9CBFF) : const Color(0xFF4B2BD6),
         ),
       ),
       textDirection: TextDirection.ltr,

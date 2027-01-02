@@ -47,6 +47,14 @@ export default route({
       }),
     });
 
+    // Passed on as it is, this would tell the app to sign the user out.
+    if (upstream.status === 401 || upstream.status === 403) {
+      throw new HttpError(
+        500,
+        "Claude doesn't accept the server's ANTHROPIC_API_KEY.",
+      );
+    }
+
     res.status(upstream.status);
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.send(await upstream.text());

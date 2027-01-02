@@ -3,9 +3,9 @@
     "short_name": "Thinklet",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#F2F3F7",
-    "theme_color": "#4F46E5",
-    "description": "Correct, translate and set the tone of your writing.",
+    "background_color": "#0C0D12",
+    "theme_color": "#0C0D12",
+    "description": "Plan your day, keep your habits and goals, take notes, and fix your writing.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

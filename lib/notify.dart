@@ -18,4 +18,7 @@ abstract class Notifier {
   bool get pageHidden;
 
   void show(String title, String body, {void Function()? onClick});
+
+  /// A short, soft sound.
+  void chime();
 }

@@ -8,6 +8,8 @@ import 'float_views.dart';
 import 'float_window.dart';
 import 'notes/note_float.dart';
 import 'notes/note.dart' show ago;
+import 'planner/art.dart';
+import 'planner/ui.dart' show EmptyState;
 import 'theme.dart';
 import 'post_body.dart';
 import 'widgets/common.dart';
@@ -21,7 +23,6 @@ class HomeFeed extends StatefulWidget {
     required this.api,
     required this.onAuthExpired,
     this.onSavedToNotes,
-    this.showTitle = true,
     this.bottomInset = 0,
   });
 
@@ -30,9 +31,6 @@ class HomeFeed extends StatefulWidget {
 
   /// A post was saved as a note (so the Notes tab can refresh).
   final VoidCallback? onSavedToNotes;
-
-  /// Off on phones, where the header already says Home.
-  final bool showTitle;
 
   /// Height of the floating tab bar the posts scroll behind; the last one
   /// can still be scrolled clear of it.
@@ -215,7 +213,7 @@ class HomeFeedState extends State<HomeFeed> {
     padding: const EdgeInsets.all(4),
     decoration: BoxDecoration(
       color: TC.track,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,7 +222,7 @@ class HomeFeedState extends State<HomeFeed> {
           Pressable(
             onTap: () => _pickMention(name),
             label: 'Mention $name',
-            radius: 10,
+            radius: 14,
             lift: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
@@ -406,9 +404,7 @@ class HomeFeedState extends State<HomeFeed> {
     });
     if (note != null) {
       widget.onSavedToNotes?.call();
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('Saved to Notes')));
+      showMessage(context, 'Saved to Notes');
     }
   }
 
@@ -424,7 +420,98 @@ class HomeFeedState extends State<HomeFeed> {
   // ------------------------------------------------------------------ build
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      if (c.maxWidth < 940) return _wall(beside: false);
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _wall(beside: true)),
+          const SizedBox(width: 14),
+          SizedBox(
+            width: 380,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: Column(
+                  children: [
+                    Rise(child: _composer()),
+                    const SizedBox(height: 14),
+                    _tips(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  /// What the wall can do, under the share box on wide screens.
+  Widget _tips() {
+    final tone = Pastel.of('lilac');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+      decoration: BoxDecoration(
+        color: tone.soft,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Good to know',
+                  style: grotesk(size: 17, color: Pastel.ink),
+                ),
+              ),
+              const Mascot(size: 64, prop: Prop.flag),
+            ],
+          ),
+          for (final (icon, text) in const [
+            (
+              Icons.alternate_email_rounded,
+              'Type @ to mention someone. They get a notification.',
+            ),
+            (
+              Icons.code_rounded,
+              'Turn on Code to share a snippet or a curl command.',
+            ),
+            (
+              Icons.bookmark_add_outlined,
+              'Posts go after 30 days. Save one to keep it in Notes.',
+            ),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(icon, size: 18, color: tone.deep),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style: inter(size: 13.5, height: 1.4, color: tone.muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The posts, newest first. [beside]: the share box has its own column.
+  Widget _wall({required bool beside}) {
     return RefreshIndicator(
       color: TC.berry,
       onRefresh: _load,
@@ -435,20 +522,7 @@ class HomeFeedState extends State<HomeFeed> {
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            if (widget.showTitle)
-              SliverToBoxAdapter(
-                child: Semantics(
-                  header: true,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Text(
-                      'Feed',
-                      style: grotesk(size: 26, spacing: -0.8),
-                    ),
-                  ),
-                ),
-              ),
-            // The title scrolls away; only the search stays at the top.
+            // The search stays at the top.
             PinnedHeaderSliver(
               child: ColoredBox(
                 color: TC.bg,
@@ -463,18 +537,27 @@ class HomeFeedState extends State<HomeFeed> {
               sliver: SliverList.list(
                 children: [
                   // While searching, only the results show.
-                  if (_query.isEmpty) Rise(child: _composer()),
-                  SizedBox(height: _query.isEmpty ? 18 : 8),
+                  if (_query.isEmpty && !beside) ...[
+                    Rise(child: _composer()),
+                    const SizedBox(height: 14),
+                  ],
                   if (_loading)
                     const SkeletonCards()
                   else if (_error != null && _posts.isEmpty)
                     _message(_error!, color: TC.roseD, retry: true)
                   else if (_posts.isEmpty)
-                    _message(
-                      _query.isEmpty
-                          ? 'No posts yet. Be the first to share something.'
-                          : 'No posts match "$_query".',
-                    )
+                    _query.isEmpty
+                        ? const EmptyState(
+                            title: 'No posts yet',
+                            text: 'Be the first to share something.',
+                            prop: Prop.flag,
+                            color: 'mint',
+                          )
+                        : EmptyState(
+                            title: 'No posts match "$_query"',
+                            text: 'Try another word, or a name.',
+                            color: 'mint',
+                          )
                   else ...[
                     for (final (i, p) in _posts.indexed)
                       Padding(
@@ -541,9 +624,7 @@ class HomeFeedState extends State<HomeFeed> {
       );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('Could not open the floating window')),
-      );
+      showMessage(context, 'Could not open the floating window');
     }
   }
 
@@ -636,10 +717,10 @@ class HomeFeedState extends State<HomeFeed> {
             const SizedBox(height: 10),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               decoration: BoxDecoration(
                 color: TC.track,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(18),
               ),
               child: Semantics(
                 label: 'Your code',
@@ -708,7 +789,7 @@ class HomeFeedState extends State<HomeFeed> {
       child: Pressable(
         onTap: () => setState(() => _codeMode = !_codeMode),
         label: _codeMode ? 'Code on' : 'Code off',
-        radius: 10,
+        radius: 20,
         lift: false,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
@@ -716,7 +797,7 @@ class HomeFeedState extends State<HomeFeed> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: _codeMode ? TC.berryT : TC.track,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: _codeMode ? TC.berry : TC.edge),
           ),
           child: ExcludeSemantics(
@@ -761,7 +842,7 @@ class HomeFeedState extends State<HomeFeed> {
                     style: inter(
                       size: 15,
                       weight: FontWeight.w800,
-                      color: p.mine ? Colors.white : TC.ink,
+                      color: p.mine ? TC.onBerry : TC.ink,
                     ),
                   ),
                 ),

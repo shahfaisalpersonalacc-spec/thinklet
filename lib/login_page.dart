@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'planner/art.dart';
+import 'planner/ui.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
@@ -169,7 +171,7 @@ class _LoginPageState extends State<LoginPage> {
   /// The design's field: card, 1 px line, accent when focused.
   InputDecoration _field({Widget? suffix, String? hint}) {
     OutlineInputBorder border(Color c) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       borderSide: BorderSide(color: c),
     );
     return InputDecoration(
@@ -179,7 +181,7 @@ class _LoginPageState extends State<LoginPage> {
       hintText: hint,
       hintStyle: inter(size: 16, color: TC.muted),
       counterText: '',
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       suffixIcon: suffix,
       border: border(TC.line),
       enabledBorder: border(TC.line),
@@ -433,123 +435,319 @@ class _LoginPageState extends State<LoginPage> {
       ],
     ];
 
-    return Scaffold(
-      backgroundColor: TC.bg,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(28, 72, 28, 60),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 400),
-                  child: Rise(
-                    key: ValueKey(_step),
-                    child: AutofillGroup(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child:
-                                _step == _Step.signIn &&
-                                    MediaQuery.sizeOf(context).height >= 700
-                                ? Globe(
-                                    size:
-                                        (MediaQuery.sizeOf(context).height *
-                                                0.29)
-                                            .clamp(170.0, 270.0),
-                                  )
-                                : const ThinkletLogo(size: 72),
-                          ),
-                          const SizedBox(height: 14),
-                          Semantics(
-                            header: true,
-                            child: Text(
-                              title,
-                              textAlign: TextAlign.center,
-                              style: grotesk(size: 28, spacing: -0.5),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            subtitle,
+    final form = SafeArea(
+      child: Stack(
+        children: [
+          Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(28, 72, 28, 60),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Rise(
+                  key: ValueKey(_step),
+                  child: AutofillGroup(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child:
+                              _step == _Step.signIn &&
+                                  MediaQuery.sizeOf(context).height >= 700
+                              ? Globe(
+                                  size:
+                                      (MediaQuery.sizeOf(context).height * 0.29)
+                                          .clamp(170.0, 270.0),
+                                )
+                              : const ThinkletLogo(size: 72),
+                        ),
+                        const SizedBox(height: 14),
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            title,
                             textAlign: TextAlign.center,
-                            style: inter(
-                              size: 15,
-                              height: 1.4,
-                              color: TC.muted,
-                            ),
+                            style: grotesk(size: 28, spacing: -0.5),
                           ),
-                          const SizedBox(height: 14),
-                          ...fields,
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 200),
-                            child: _error == null && _info == null
-                                ? const SizedBox(width: double.infinity)
-                                : Padding(
-                                    padding: const EdgeInsets.only(top: 12),
-                                    child: Semantics(
-                                      liveRegion: true,
-                                      child: Text(
-                                        _error ?? _info!,
-                                        style: inter(
-                                          size: 14,
-                                          height: 1.4,
-                                          color: _error != null
-                                              ? TC.roseD
-                                              : TC.mintD,
-                                        ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle,
+                          textAlign: TextAlign.center,
+                          style: inter(size: 15, height: 1.4, color: TC.muted),
+                        ),
+                        const SizedBox(height: 14),
+                        ...fields,
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 200),
+                          child: _error == null && _info == null
+                              ? const SizedBox(width: double.infinity)
+                              : Padding(
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      _error ?? _info!,
+                                      style: inter(
+                                        size: 14,
+                                        height: 1.4,
+                                        color: _error != null
+                                            ? TC.roseD
+                                            : TC.mintD,
                                       ),
                                     ),
                                   ),
+                                ),
+                        ),
+                        const SizedBox(height: 20),
+                        PillButton(label: button, busy: _busy, onTap: _submit),
+                        const SizedBox(height: 8),
+                        if (_step == _Step.verify || _step == _Step.reset)
+                          _resendRow(),
+                        if (_step == _Step.signIn)
+                          _linkRow('New to Thinklet?', 'Create an account', () {
+                            _pass.clear();
+                            _go(_Step.signUp);
+                          }),
+                        if (_step == _Step.signUp)
+                          _linkRow(
+                            'Already have an account?',
+                            'Sign in',
+                            () => _go(_Step.signIn),
+                            label: 'Go to sign in',
                           ),
-                          const SizedBox(height: 20),
-                          PillButton(
-                            label: button,
-                            busy: _busy,
-                            onTap: _submit,
-                          ),
-                          const SizedBox(height: 8),
-                          if (_step == _Step.verify || _step == _Step.reset)
-                            _resendRow(),
-                          if (_step == _Step.signIn)
-                            _linkRow(
-                              'New to Thinklet?',
-                              'Create an account',
-                              () {
-                                _pass.clear();
-                                _go(_Step.signUp);
-                              },
-                            ),
-                          if (_step == _Step.signUp)
-                            _linkRow(
-                              'Already have an account?',
-                              'Sign in',
-                              () => _go(_Step.signIn),
-                              label: 'Go to sign in',
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
-            const Positioned(top: 20, right: 20, child: ThemeToggle()),
-            if (_step != _Step.signIn)
-              Positioned(
-                top: 20,
-                left: 20,
-                child: Tooltip(
-                  message: 'Back to sign in',
-                  child: RoundIconButton(
-                    icon: Icons.chevron_left_rounded,
-                    label: 'Back to sign in',
-                    onTap: () => _go(_Step.signIn),
-                  ),
+          ),
+          const Positioned(top: 20, right: 20, child: ThemeToggle()),
+          if (_step != _Step.signIn)
+            Positioned(
+              top: 20,
+              left: 20,
+              child: Tooltip(
+                message: 'Back to sign in',
+                child: RoundIconButton(
+                  icon: Icons.chevron_left_rounded,
+                  label: 'Back to sign in',
+                  onTap: () => _go(_Step.signIn),
                 ),
               ),
-          ],
+            ),
+        ],
+      ),
+    );
+    return Scaffold(
+      backgroundColor: TC.shell,
+      body: MediaQuery.sizeOf(context).width < 980
+          ? form
+          : Row(
+              children: [
+                Expanded(child: form),
+                const Expanded(child: _Welcome()),
+              ],
+            ),
+    );
+  }
+}
+
+/// Beside the form on wide screens: a small picture of what's inside.
+class _Welcome extends StatelessWidget {
+  const _Welcome();
+
+  @override
+  Widget build(BuildContext context) {
+    final lilac = Pastel.of('lilac');
+    Widget card(
+      double turn,
+      Widget child, {
+      double? width,
+      Color color = Colors.white,
+    }) => Transform.rotate(
+      angle: turn,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(26),
+        ),
+        child: child,
+      ),
+    );
+    Widget todo(String emoji, String color, String text, bool done) => Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        children: [
+          EmojiTile(emoji, color: color, size: 36),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Text(
+              text,
+              style: inter(
+                size: 15,
+                weight: FontWeight.w600,
+                color: done ? lilac.muted : Pastel.ink,
+              ).copyWith(decoration: done ? TextDecoration.lineThrough : null),
+            ),
+          ),
+          Icon(
+            done ? Icons.check_circle_rounded : Icons.circle_outlined,
+            size: 24,
+            color: done ? Pastel.ink : Pastel.ink.withValues(alpha: .25),
+          ),
+        ],
+      ),
+    );
+    return ExcludeSemantics(
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(0, 16, 16, 16),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: lilac.soft,
+          borderRadius: BorderRadius.circular(32),
+        ),
+        child: CustomPaint(
+          painter: DecoPainter(Deco.rings, lilac.vivid.withValues(alpha: .22)),
+          child: Center(
+            child: FittedBox(
+              child: SizedBox(
+                width: 620,
+                height: 680,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: 54,
+                      top: 44,
+                      child: Text(
+                        'Your day, your habits,\nyour words.',
+                        style: grotesk(
+                          size: 38,
+                          height: 1.16,
+                          color: Pastel.ink,
+                        ),
+                      ),
+                    ),
+                    const Positioned(
+                      left: 190,
+                      top: 250,
+                      child: Mascot(size: 250, mood: Mood.party),
+                    ),
+                    Positioned(
+                      left: 46,
+                      top: 176,
+                      child: card(
+                        -.045,
+                        width: 288,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Today',
+                              style: grotesk(size: 17, color: Pastel.ink),
+                            ),
+                            todo('🌱', 'mint', 'Water the plants', true),
+                            todo('📚', 'butter', 'Read ten pages', false),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 44,
+                      top: 300,
+                      child: card(
+                        .06,
+                        width: 148,
+                        color: Pastel.of('pink').soft,
+                        Column(
+                          children: [
+                            ProgressRing(
+                              share: .78,
+                              color: Pastel.of('pink').deep,
+                              size: 92,
+                              stroke: 9,
+                              track: Pastel.of(
+                                'pink',
+                              ).deep.withValues(alpha: .16),
+                              child: Text(
+                                '78%',
+                                style: grotesk(size: 22, color: Pastel.ink),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Well done',
+                              style: inter(
+                                size: 14,
+                                weight: FontWeight.w600,
+                                color: Pastel.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 84,
+                      bottom: 62,
+                      child: Transform.rotate(
+                        angle: -.05,
+                        child: const SizedBox(
+                          width: 150,
+                          child: StatTile(
+                            value: '12 days',
+                            label: 'Streak',
+                            emoji: '🔥',
+                            color: 'butter',
+                            deco: Deco.burst,
+                            share: .8,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 62,
+                      bottom: 78,
+                      child: card(
+                        .03,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '1 fix',
+                              style: inter(
+                                size: 12.5,
+                                weight: FontWeight.w600,
+                                color: lilac.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text.rich(
+                              TextSpan(
+                                children: [
+                                  const TextSpan(text: 'She '),
+                                  TextSpan(
+                                    text: 'goes',
+                                    style: TextStyle(
+                                      backgroundColor: Palette.light.mint,
+                                    ),
+                                  ),
+                                  const TextSpan(text: ' to school.'),
+                                ],
+                              ),
+                              style: inter(size: 16, color: Pastel.ink),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
