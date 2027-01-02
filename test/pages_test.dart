@@ -171,7 +171,7 @@ void main() {
           {'task': 2, 'start': '17:30', 'minutes': 45},
         ],
       });
-      await tester.push(named('Plan this day with Claude'));
+      await tester.push(named('Plan this day with Thinklet'));
       expect(find.text('Use 2 times'), findsOneWidget);
       expect(d.task('bug').time, isNull); // nothing yet
       await tester.push(named('Use 2 times'));
@@ -819,7 +819,7 @@ void main() {
         'in_the_way': [],
         'next': ['Walk after work'],
       });
-      await tester.push(named('Look back with Claude'));
+      await tester.push(named('Look back with Thinklet'));
       expect(find.text('You finished a lot.'), findsOneWidget);
       await tester.push(named('Add to today'));
       expect(d.store.search('Walk after work').single, isA<Task>());

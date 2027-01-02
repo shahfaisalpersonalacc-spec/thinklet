@@ -406,7 +406,7 @@ class _InsightsPageState extends State<InsightsPage> {
                   const SizedBox(height: 12),
                   Pressable(
                     onTap: () => lookBack(context, _planner, _n),
-                    label: 'Look back with Claude',
+                    label: 'Look back with Thinklet',
                     radius: 18,
                     lift: false,
                     child: Container(
@@ -427,7 +427,7 @@ class _InsightsPageState extends State<InsightsPage> {
                             ),
                             const SizedBox(width: 7),
                             Text(
-                              'Look back with Claude',
+                              'Look back with Thinklet',
                               style: inter(
                                 size: 13,
                                 weight: FontWeight.w700,

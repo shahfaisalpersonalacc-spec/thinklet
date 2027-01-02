@@ -225,7 +225,7 @@ class _SearchState extends State<_Search> {
       ),
       if (_planner.ai != null)
         _hit(
-          'Plan with Claude',
+          'Plan with Thinklet',
           () => planThoughts(page, _planner),
           icon: Icons.auto_awesome_rounded,
         ),

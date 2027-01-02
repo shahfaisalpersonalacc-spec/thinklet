@@ -64,7 +64,7 @@ class SideNav extends StatelessWidget {
   final ValueChanged<AppTab> onPick;
   final bool slim;
   final int tasksLeft; // for today
-  final VoidCallback? onPlan; // "Plan with Claude"; none: no card for it
+  final VoidCallback? onPlan; // "Plan with Thinklet"; none: no card for it
 
   static double width(bool slim) => slim ? 76 : 232;
 
@@ -202,7 +202,7 @@ class SideNav extends StatelessWidget {
     final tone = Pastel.of('lilac');
     return Pressable(
       onTap: onPlan,
-      label: 'Plan with Claude',
+      label: 'Plan with Thinklet',
       radius: 24,
       child: Container(
         height: 176,
@@ -240,7 +240,7 @@ class SideNav extends StatelessWidget {
                       borderRadius: BorderRadius.circular(17),
                     ),
                     child: Text(
-                      'Plan with Claude',
+                      'Plan with Thinklet',
                       style: inter(
                         size: 13,
                         weight: FontWeight.w700,

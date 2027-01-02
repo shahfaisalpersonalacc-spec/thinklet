@@ -229,7 +229,7 @@ class ClaudeService {
     try {
       return EnglishResult.fromJson(jsonDecode(raw) as Map<String, dynamic>);
     } catch (_) {
-      throw ClaudeException('Claude sent an answer the app could not read.');
+      throw ClaudeException('Thinklet sent an answer the app could not read.');
     }
   }
 
@@ -289,7 +289,7 @@ class ClaudeService {
         }),
       );
     } catch (e) {
-      throw ClaudeException('Could not reach Claude. Check your connection.');
+      throw ClaudeException('Could not reach Thinklet. Check your connection.');
     }
 
     final dynamic body;
@@ -297,7 +297,7 @@ class ClaudeService {
       body = jsonDecode(utf8.decode(response.bodyBytes));
     } catch (_) {
       throw ClaudeException(
-        'Claude sent an unreadable response '
+        'Thinklet sent an unreadable response '
         '(HTTP ${response.statusCode}).',
       );
     }
@@ -312,13 +312,13 @@ class ClaudeService {
       throw ClaudeException(switch (response.statusCode) {
         401 => 'Invalid API key. Check ANTHROPIC_API_KEY in .env.',
         429 => 'Too many requests. Wait a moment and try again.',
-        529 => 'Claude is busy right now. Try again in a moment.',
-        _ => 'Claude API error: $msg',
+        529 => 'Thinklet is busy right now. Try again in a moment.',
+        _ => 'Thinklet error: $msg',
       });
     }
 
     if (body['stop_reason'] == 'refusal') {
-      throw ClaudeException('Claude declined to process this text.');
+      throw ClaudeException('Thinklet declined to process this text.');
     }
 
     final content = body['content'] as List<dynamic>;
@@ -329,7 +329,7 @@ class ClaudeService {
         .trim();
 
     if (result.isEmpty) {
-      throw ClaudeException('Claude returned an empty response.');
+      throw ClaudeException('Thinklet returned an empty response.');
     }
     return result;
   }

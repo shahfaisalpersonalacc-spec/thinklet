@@ -51,7 +51,7 @@ export default route({
     if (upstream.status === 401 || upstream.status === 403) {
       throw new HttpError(
         500,
-        "Claude doesn't accept the server's ANTHROPIC_API_KEY.",
+        "The server's ANTHROPIC_API_KEY isn't accepted.",
       );
     }
 

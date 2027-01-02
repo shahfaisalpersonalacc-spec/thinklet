@@ -14,7 +14,7 @@ import 'rows.dart';
 import 'store.dart';
 import 'ui.dart';
 
-/// "Plan with Claude": loose thoughts in, tasks, events and habits out. It
+/// "Plan with Thinklet": loose thoughts in, tasks, events and habits out. It
 /// starts with [typed] when that was typed somewhere else.
 Future<void> planThoughts(
   BuildContext context,
@@ -187,7 +187,7 @@ class _ThoughtsSheetState extends State<_ThoughtsSheet> with _Asking {
     final items = await ai.fromThoughts(_text.text.trim(), planner.store);
     if (!mounted) return;
     if (items.isEmpty) {
-      error = "Claude didn't find anything to plan in that.";
+      error = "Thinklet didn't find anything to plan in that.";
     } else {
       _items = items;
       _off.clear();
@@ -251,7 +251,7 @@ class _ThoughtsSheetState extends State<_ThoughtsSheet> with _Asking {
     final items = _items;
     final ticked = (items?.length ?? 0) - _off.length;
     return SheetBody(
-      title: items == null ? 'Plan with Claude' : 'Here is your plan',
+      title: items == null ? 'Plan with Thinklet' : 'Here is your plan',
       buttons: asking
           ? const []
           : items == null
@@ -288,7 +288,7 @@ class _ThoughtsSheetState extends State<_ThoughtsSheet> with _Asking {
               children: [
                 Text(
                   'Write down everything you have to do, in any order and any '
-                  'language. Claude turns it into tasks, events and habits for '
+                  'language. Thinklet turns it into tasks, events and habits for '
                   'you to check.',
                   style: inter(size: 14.5, height: 1.5, color: TC.muted),
                 ),
@@ -435,7 +435,7 @@ class _DaySheetState extends State<_DaySheet> with _Asking {
           ? const EmptyState(
               title: 'Nothing to place',
               text:
-                  'Add a few tasks without a time first, and Claude finds the '
+                  'Add a few tasks without a time first, and Thinklet finds the '
                   'best moment for each.',
             )
           : Column(

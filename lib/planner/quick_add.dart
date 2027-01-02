@@ -619,7 +619,7 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
                           ),
                         ),
                         Text(
-                          'Write it all down and Claude sorts it',
+                          'Write it all down and Thinklet sorts it',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: inter(size: 12.5, color: NightCard.muted),

@@ -192,7 +192,7 @@ class _TodayPageState extends State<TodayPage> {
                     ),
                     if (_planner.ai != null)
                       (
-                        'Plan with Claude',
+                        'Plan with Thinklet',
                         Icons.auto_awesome_rounded,
                         () => planThoughts(context, _planner),
                       ),
@@ -748,7 +748,7 @@ class _TodayPageState extends State<TodayPage> {
           angle: -.016,
           child: Pressable(
             onTap: () => planDay(context, _planner, _day),
-            label: 'Plan this day with Claude',
+            label: 'Plan this day with Thinklet',
             radius: 24,
             lift: false,
             child: Container(
@@ -775,7 +775,7 @@ class _TodayPageState extends State<TodayPage> {
                             ),
                           ),
                           Text(
-                            '${count(n, 'task')} without a time. Claude finds '
+                            '${count(n, 'task')} without a time. Thinklet finds '
                             'a good moment for each.',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
