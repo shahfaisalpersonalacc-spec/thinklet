@@ -20,6 +20,7 @@ import 'notify.dart';
 import 'home_feed.dart';
 import 'notes/note.dart' show ago;
 import 'notes/notes_page.dart';
+import 'phone_text.dart';
 import 'planner/ai.dart';
 import 'planner/art.dart';
 import 'planner/calendar.dart';
@@ -452,6 +453,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       children: [
         Expanded(
           child: TextField(
+            contextMenuBuilder: textMenu,
             controller: _input,
             expands: true,
             maxLines: null,
@@ -475,6 +477,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           Expanded(
             child: SingleChildScrollView(
               child: SelectableText(
+                contextMenuBuilder: textMenu,
                 w.status.isNotEmpty ? w.status : w.result,
                 style: inter(size: 15, height: 1.55),
               ),
@@ -2750,6 +2753,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         Semantics(
                           label: 'Your line',
                           child: TextField(
+                            contextMenuBuilder: textMenu,
                             key: ValueKey('input$_redrawEpoch'),
                             controller: _input,
                             // Small, fixed margin: a big one re-scrolls the page
@@ -3200,6 +3204,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
                 const SizedBox(height: 12),
                 SelectionArea(
+                  contextMenuBuilder: areaMenu,
                   child: Text.rich(
                     TextSpan(children: spans),
                     style: style,
@@ -3263,6 +3268,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
         const SizedBox(height: 10),
         SelectionArea(
+          contextMenuBuilder: areaMenu,
           child: Text(
             _suggestion,
             style: inter(size: web ? 16 : 15, height: 1.6),
@@ -3432,6 +3438,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       child: PanelCard(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
         child: SelectionArea(
+          contextMenuBuilder: areaMenu,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -4525,6 +4532,7 @@ class _UsernameDialogState extends State<_UsernameDialog> {
         Semantics(
           label: 'New username',
           child: TextField(
+            contextMenuBuilder: textMenu,
             controller: _text,
             autofocus: true,
             maxLength: 20,

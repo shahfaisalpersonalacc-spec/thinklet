@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'phone_text.dart';
 import 'planner/art.dart';
 import 'planner/ui.dart';
 import 'theme.dart';
@@ -199,6 +200,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget _usernameField() => Semantics(
     label: 'Username',
     child: TextField(
+      contextMenuBuilder: textMenu,
       controller: _username,
       autofillHints: const [AutofillHints.newUsername],
       textInputAction: TextInputAction.next,
@@ -215,6 +217,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget _emailField() => Semantics(
     label: _step == _Step.signIn ? 'Username or email' : 'Email',
     child: TextField(
+      contextMenuBuilder: textMenu,
       controller: _email,
       keyboardType: _step == _Step.signIn
           ? TextInputType.text
@@ -240,6 +243,7 @@ class _LoginPageState extends State<LoginPage> {
   }) => Semantics(
     label: label,
     child: TextField(
+      contextMenuBuilder: textMenu,
       // A fresh field each time the eye is toggled. On the web, switching
       // an existing field between hidden and shown left its browser input
       // detached: it looked focused but ignored typing (after an error,
@@ -279,6 +283,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget _codeField() => Semantics(
     label: 'Code from the email',
     child: TextField(
+      contextMenuBuilder: textMenu,
       controller: _code,
       keyboardType: TextInputType.number,
       autofillHints: const [AutofillHints.oneTimeCode],

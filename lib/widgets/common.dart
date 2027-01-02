@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
+import '../phone_text.dart';
 import '../theme.dart';
 
 /// Button base: hover lift, press shrink, keyboard focus ring.
@@ -628,6 +629,7 @@ class _TypewriterState extends State<Typewriter> {
     final total = widget.text.characters.length;
     final typing = _shown < total;
     return SelectionArea(
+      contextMenuBuilder: areaMenu,
       child: Text.rich(
         TextSpan(
           children: [

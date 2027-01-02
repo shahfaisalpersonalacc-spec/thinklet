@@ -8,6 +8,7 @@ import 'float_views.dart';
 import 'float_window.dart';
 import 'notes/note_float.dart';
 import 'notes/note.dart' show ago;
+import 'phone_text.dart';
 import 'planner/art.dart';
 import 'planner/page.dart' show FillScroll;
 import 'planner/ui.dart' show EmptyState, FillColumn;
@@ -690,6 +691,7 @@ class HomeFeedState extends State<HomeFeed> {
             child: Semantics(
               label: 'Search posts',
               child: TextField(
+                contextMenuBuilder: textMenu,
                 controller: _search,
                 onChanged: _onSearch,
                 maxLength: 100,
@@ -747,6 +749,7 @@ class HomeFeedState extends State<HomeFeed> {
           Semantics(
             label: 'Your post',
             child: TextField(
+              contextMenuBuilder: textMenu,
               controller: _text,
               focusNode: _textFocus,
               minLines: _codeMode ? 1 : 2,
@@ -775,6 +778,7 @@ class HomeFeedState extends State<HomeFeed> {
               child: Semantics(
                 label: 'Your code',
                 child: TextField(
+                  contextMenuBuilder: textMenu,
                   controller: _code,
                   focusNode: _codeFocus,
                   minLines: 4,

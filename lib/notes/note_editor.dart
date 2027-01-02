@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../float_window.dart';
+import '../phone_text.dart';
 import '../post_body.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -316,6 +317,7 @@ class _NoteEditorState extends State<NoteEditor> {
                         const SizedBox(height: 14),
                       ],
                       TextField(
+                        contextMenuBuilder: textMenu,
                         controller: _title,
                         onChanged: (v) => _change({'title': v}),
                         maxLength: 200,
@@ -727,6 +729,7 @@ class _NoteEditorState extends State<NoteEditor> {
           width: 116,
           height: 32,
           child: TextField(
+            contextMenuBuilder: textMenu,
             controller: _tagInput,
             onSubmitted: _addTag,
             style: inter(size: 13, weight: FontWeight.w500),
@@ -858,6 +861,7 @@ class _NoteEditorState extends State<NoteEditor> {
       );
 
   Widget _bodyField({required bool web}) => TextField(
+    contextMenuBuilder: textMenu,
     controller: _body,
     onChanged: (v) => _change({'body': v}),
     maxLines: null,
@@ -930,6 +934,7 @@ class _NoteEditorState extends State<NoteEditor> {
             vertical: (_itemRow - _itemLine) / 2,
           ),
           child: TextField(
+            contextMenuBuilder: textMenu,
             controller: _itemText[i],
             focusNode: _itemFocus[i],
             onChanged: (v) {

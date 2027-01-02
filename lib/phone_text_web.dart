@@ -55,13 +55,11 @@ void _keepKeyboardOnTap() {
           (t.clientY - downY).abs() > maxMove) {
         return;
       }
-      final r = box.getBoundingClientRect();
-      if (t.clientX < r.left ||
-          t.clientX > r.right ||
-          t.clientY < r.top ||
-          t.clientY > r.bottom) {
-        return;
-      }
+      // A tap elsewhere has closed the box by now, so this one is in it or on
+      // its menu. The menu floats above the text and must not open the
+      // keyboard. The invisible box is only as tall as its text, so the empty
+      // part below counts as well.
+      if (t.clientY < box.getBoundingClientRect().top) return;
       (box as web.HTMLElement).focus(web.FocusOptions(preventScroll: true));
     }).toJS,
     passive,

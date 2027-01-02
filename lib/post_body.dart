@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'phone_text.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
@@ -137,6 +138,7 @@ class _PostBodyState extends State<PostBody> {
           p.code
               ? CodeBlock(p.text, lang: p.lang)
               : SelectableText.rich(
+                  contextMenuBuilder: textMenu,
                   withMentions(p.text),
                   style: inter(size: 15, height: 1.55),
                 ),
@@ -278,7 +280,11 @@ class _CodeBlockState extends State<CodeBlock> {
               controller: _scroll,
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: SelectableText(widget.code, style: mono(color: _codeInk)),
+              child: SelectableText(
+                widget.code,
+                contextMenuBuilder: textMenu,
+                style: mono(color: _codeInk),
+              ),
             ),
           ),
         ],

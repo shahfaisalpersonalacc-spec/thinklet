@@ -1,6 +1,7 @@
 // Goals: each a path of steps to walk down, with the tasks that belong to it.
 import 'package:flutter/material.dart';
 
+import '../phone_text.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'art.dart';
@@ -591,6 +592,7 @@ class _AddStepState extends State<_AddStep> {
         const SizedBox(width: 10),
         Expanded(
           child: TextField(
+            contextMenuBuilder: textMenu,
             controller: _text,
             focusNode: _focus,
             maxLength: 300,

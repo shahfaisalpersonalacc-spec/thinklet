@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../claude_service.dart';
+import '../phone_text.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'format.dart';
@@ -440,6 +441,7 @@ class _StepsEditorState extends State<StepsEditor> {
                   ),
                   Expanded(
                     child: TextField(
+                      contextMenuBuilder: textMenu,
                       controller: r.text,
                       minLines: 1,
                       maxLines: 4,
@@ -478,6 +480,7 @@ class _StepsEditorState extends State<StepsEditor> {
                 ),
                 Expanded(
                   child: TextField(
+                    contextMenuBuilder: textMenu,
                     controller: _new,
                     focusNode: _newFocus,
                     maxLength: 300,

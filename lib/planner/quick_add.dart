@@ -1,6 +1,7 @@
 // Adding something by typing it the way you'd say it: "Dentist tomorrow 5pm".
 import 'package:flutter/material.dart';
 
+import '../phone_text.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'editors.dart';
@@ -173,6 +174,7 @@ class _QuickAddFieldState extends State<QuickAddField> {
                 const SizedBox(width: 9),
                 Expanded(
                   child: TextField(
+                    contextMenuBuilder: textMenu,
                     controller: _text,
                     focusNode: _focus,
                     maxLength: 400,

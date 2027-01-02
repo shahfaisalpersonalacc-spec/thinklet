@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'notes/note.dart';
+import 'phone_text.dart';
 import 'planner/editors.dart';
 import 'planner/format.dart';
 import 'planner/habits.dart';
@@ -372,6 +373,7 @@ class _SearchState extends State<_Search> {
                           _move(-1, all.length),
                     },
                     child: TextField(
+                      contextMenuBuilder: textMenu,
                       controller: _text,
                       autofocus: true,
                       onChanged: _typed,

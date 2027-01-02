@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../phone_text.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'art.dart';
@@ -1616,6 +1617,7 @@ class SheetField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextField(
+    contextMenuBuilder: textMenu,
     controller: controller,
     focusNode: focusNode,
     autofocus: autofocus,
@@ -1872,6 +1874,7 @@ class _EmojiRowState extends State<EmojiRow> {
         width: 86,
         height: 40,
         child: TextField(
+          contextMenuBuilder: textMenu,
           controller: _own,
           textAlign: TextAlign.center,
           style: inter(size: 16),

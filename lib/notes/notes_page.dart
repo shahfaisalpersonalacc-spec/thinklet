@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
+import '../phone_text.dart';
 import '../planner/art.dart';
 import '../planner/ui.dart';
 import '../theme.dart';
@@ -47,6 +48,7 @@ class _FolderNameDialogState extends State<_FolderNameDialog> {
         style: grotesk(size: 20),
       ),
       content: TextField(
+        contextMenuBuilder: textMenu,
         controller: _input,
         autofocus: true,
         maxLength: 40,
@@ -702,6 +704,7 @@ class NotesPageState extends State<NotesPage> {
         const SizedBox(width: 10),
         Expanded(
           child: TextField(
+            contextMenuBuilder: textMenu,
             controller: _search,
             onChanged: _onSearch,
             style: inter(size: 15),
