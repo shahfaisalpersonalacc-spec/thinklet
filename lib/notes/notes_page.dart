@@ -90,6 +90,7 @@ class NotesPage extends StatefulWidget {
     required this.wide,
     required this.onAuthExpired,
     this.onEditingChanged,
+    this.bottomInset = 0,
   });
 
   final ApiClient api;
@@ -98,6 +99,9 @@ class NotesPage extends StatefulWidget {
 
   /// Phone: a note opened or closed (the editor then fills the screen).
   final ValueChanged<bool>? onEditingChanged;
+
+  /// Phone: height of the floating tab bar the notes scroll behind.
+  final double bottomInset;
 
   @override
   State<NotesPage> createState() => NotesPageState();
@@ -705,7 +709,11 @@ class NotesPageState extends State<NotesPage> {
     return Stack(
       children: [
         Positioned.fill(child: list),
-        Positioned(right: 0, bottom: 12, child: _newNoteButton()),
+        Positioned(
+          right: 0,
+          bottom: 12 + widget.bottomInset,
+          child: _newNoteButton(),
+        ),
       ],
     );
   }
@@ -1008,12 +1016,15 @@ class NotesPageState extends State<NotesPage> {
   );
 
   Widget _results() {
-    if (_loading && _notes.isEmpty) {
-      return const Center(child: Loader());
-    }
+    // Centred in the part above the tab bar.
+    Widget centered(Widget child) => Padding(
+      padding: EdgeInsets.only(bottom: widget.bottomInset),
+      child: Center(child: child),
+    );
+    if (_loading && _notes.isEmpty) return centered(const Loader());
     if (_error != null) {
-      return Center(
-        child: Column(
+      return centered(
+        Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
@@ -1043,8 +1054,8 @@ class NotesPageState extends State<NotesPage> {
               : 'No notes yet. Create one, or save a correction or '
                     'translation from Write.',
       };
-      return Center(
-        child: Padding(
+      return centered(
+        Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
             text,
@@ -1055,7 +1066,7 @@ class NotesPageState extends State<NotesPage> {
       );
     }
     // Room under the last card for the floating New note button.
-    final bottom = widget.wide ? 16.0 : 84.0;
+    final bottom = (widget.wide ? 16.0 : 84.0) + widget.bottomInset;
     if (_grid) {
       Widget column(int start, int columns) => Column(
         children: [
@@ -1136,7 +1147,7 @@ class NotesPageState extends State<NotesPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: inter(
-                  size: 16,
+                  size: 14,
                   weight: FontWeight.w800,
                   color: n.title.isEmpty ? TC.muted : TC.ink,
                 ),
@@ -1153,15 +1164,15 @@ class NotesPageState extends State<NotesPage> {
               child: Row(
                 children: [
                   Container(
-                    width: 16,
-                    height: 16,
+                    width: 14,
+                    height: 14,
                     decoration: BoxDecoration(
                       color: i.done ? TC.ink : Colors.transparent,
                       borderRadius: BorderRadius.circular(5),
                       border: Border.all(color: TC.ink),
                     ),
                     child: i.done
-                        ? Icon(Icons.check_rounded, size: 12, color: TC.bg)
+                        ? Icon(Icons.check_rounded, size: 10, color: TC.bg)
                         : null,
                   ),
                   const SizedBox(width: 8),
@@ -1173,7 +1184,7 @@ class NotesPageState extends State<NotesPage> {
                       // Plain text too, so finders and screen readers get
                       // "☑ milk" / "☐ milk".
                       semanticsLabel: '${i.done ? '☑' : '☐'} ${i.text}',
-                      style: inter(size: 14, color: i.done ? TC.muted : TC.ink)
+                      style: inter(size: 12, color: i.done ? TC.muted : TC.ink)
                           .copyWith(
                             decoration: i.done
                                 ? TextDecoration.lineThrough
@@ -1191,7 +1202,7 @@ class NotesPageState extends State<NotesPage> {
             n.body.replaceAll(RegExp(r'^```.*\n?', multiLine: true), ''),
             maxLines: grid ? 8 : 2,
             overflow: TextOverflow.ellipsis,
-            style: inter(size: 14, height: 1.5),
+            style: inter(size: 12, height: 1.5),
           ),
         ],
         const SizedBox(height: 8),
@@ -1216,7 +1227,7 @@ class NotesPageState extends State<NotesPage> {
             _meta(n),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: inter(size: 12, color: TC.muted),
+            style: inter(size: 11, color: TC.muted),
           ),
         ] else
           // Tags on the left, date pinned to the right edge (both shrink to
@@ -1245,7 +1256,7 @@ class NotesPageState extends State<NotesPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
-                  style: inter(size: 12, color: TC.muted),
+                  style: inter(size: 11, color: TC.muted),
                 ),
               ),
             ],

@@ -15,6 +15,7 @@ import 'package:thinklet/home_page.dart';
 import 'package:thinklet/main.dart';
 import 'package:thinklet/notes/note.dart';
 import 'package:thinklet/notify.dart';
+import 'package:thinklet/post_body.dart';
 import 'package:thinklet/theme.dart';
 
 /// In-memory stand-in for thinklet/vercel/api.
@@ -1066,6 +1067,100 @@ void main() {
           .first,
     );
   });
+
+  testWidgets('Home wall: name on top, the post fills the card', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    const body = '```\nfinal greeting = "hello";\nprint(greeting);\n```';
+    server.posts.add({
+      'id': 'p0',
+      'author': 'sara',
+      'body': body,
+      'created_at': '2026-11-20T09:00:00.000Z',
+      'mine': false,
+      'can_delete': false,
+    });
+    await tester.tap(find.bySemanticsLabel('Feed'));
+    await settle(tester);
+    final name = tester.getRect(find.text('sara'));
+    final logo = tester.getRect(find.text('S'));
+    final code = tester.getRect(find.byType(CodeBlock));
+    expect((name.center.dy - logo.center.dy).abs(), lessThan(4)); // one row
+    expect(name.bottom, lessThan(code.top)); // above the post
+    // The card is 14 from each side of the 390 screen; the post is 10 (and
+    // the 1 px border) inside it.
+    expect(code.left, 25);
+    expect(code.right, 365);
+  });
+
+  testWidgets(
+    'posts and notes show behind the tab bar, the last one clears it',
+    (tester) async {
+      await start(tester, signedIn: true);
+      for (var i = 0; i < 12; i++) {
+        server.posts.add({
+          'id': 'p$i',
+          'author': 'sara',
+          'body': 'Post number $i',
+          'created_at': DateTime.utc(2026, 12, 1, 0, i).toIso8601String(),
+          'mine': false,
+          'can_delete': false,
+        });
+        server.notes.add({
+          'id': 'n$i',
+          'title': 'Note number $i',
+          'body': 'Some text',
+          'color': 'none',
+          'tags': <String>[],
+          'pinned': false,
+          'archived': false,
+          'checklist': false,
+          'source': null,
+          'source_key': null,
+          'created_at': '2026-11-20T09:00:00.000Z',
+          'updated_at': '2026-11-20T09:00:00.000Z',
+          'deleted_at': null,
+        });
+      }
+      double barTop() =>
+          tester.getTopLeft(find.byKey(const ValueKey('tab-bar'))).dy;
+
+      await tester.tap(find.bySemanticsLabel('Feed'));
+      await settle(tester);
+      expect(tester.getBottomLeft(find.byType(CustomScrollView)).dy, 844);
+      await tester.fling(
+        find.byType(CustomScrollView),
+        const Offset(0, -4000),
+        8000,
+      );
+      await settle(tester);
+      final end = find.text("That's everything from the last 30 days.");
+      expect(tester.getBottomLeft(end).dy, lessThan(barTop()));
+
+      await tester.tap(find.bySemanticsLabel('Notes'));
+      await settle(tester);
+      final list = find.byWidgetPredicate(
+        (w) => w is ListView && w.scrollDirection == Axis.vertical,
+      );
+      expect(tester.getBottomLeft(list).dy, 844);
+      expect(
+        tester.getBottomLeft(find.text('New note')).dy,
+        lessThan(barTop()),
+      );
+      await tester.fling(list, const Offset(0, -4000), 8000);
+      await settle(tester);
+      expect(
+        tester.getBottomLeft(find.text('Note number 11')).dy,
+        lessThan(barTop()),
+      );
+
+      // Write keeps its buttons above the bar.
+      await tester.tap(find.bySemanticsLabel('Write'));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('tab-bar')), findsOneWidget);
+    },
+  );
 
   testWidgets('Home wall: save a post to notes (once)', (tester) async {
     await start(tester, signedIn: true);

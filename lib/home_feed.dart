@@ -22,6 +22,7 @@ class HomeFeed extends StatefulWidget {
     required this.onAuthExpired,
     this.onSavedToNotes,
     this.showTitle = true,
+    this.bottomInset = 0,
   });
 
   final ApiClient api;
@@ -32,6 +33,10 @@ class HomeFeed extends StatefulWidget {
 
   /// Off on phones, where the header already says Home.
   final bool showTitle;
+
+  /// Height of the floating tab bar the posts scroll behind; the last one
+  /// can still be scrolled clear of it.
+  final double bottomInset;
 
   @override
   State<HomeFeed> createState() => HomeFeedState();
@@ -454,7 +459,7 @@ class HomeFeedState extends State<HomeFeed> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: EdgeInsets.only(bottom: 24 + widget.bottomInset),
               sliver: SliverList.list(
                 children: [
                   // While searching, only the results show.
@@ -732,38 +737,38 @@ class HomeFeedState extends State<HomeFeed> {
     );
   }
 
+  /// Logo, name and time on top; the post below them, edge to edge.
   Widget _postCard(Post p) {
     final initial = p.author.isEmpty ? '?' : p.author[0].toUpperCase();
     return PanelCard(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 4),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ExcludeSemantics(
-            child: Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: p.mine ? TC.fill : TC.track,
-              ),
-              child: Text(
-                initial,
-                style: inter(
-                  size: 15,
-                  weight: FontWeight.w800,
-                  color: p.mine ? Colors.white : TC.ink,
+          Row(
+            children: [
+              ExcludeSemantics(
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: p.mine ? TC.fill : TC.track,
+                  ),
+                  child: Text(
+                    initial,
+                    style: inter(
+                      size: 15,
+                      weight: FontWeight.w800,
+                      color: p.mine ? Colors.white : TC.ink,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+              const SizedBox(width: 10),
+              Expanded(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
@@ -779,59 +784,57 @@ class HomeFeedState extends State<HomeFeed> {
                     Text(ago(p.at), style: inter(size: 12, color: TC.muted)),
                   ],
                 ),
-                const SizedBox(height: 4),
-                PostBody(p.body), // text, ```code```, curl…
-                const SizedBox(height: 4),
-                // One line on every screen: shrinks rather than wrapping.
-                // Shifted left so the first icon lines up with the text.
-                Transform.translate(
-                  offset: const Offset(-8, 0),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      children: [
-                        _action(
-                          _saved.contains(p.id)
-                              ? 'Saved'
-                              : _saving.contains(p.id)
-                              ? 'Saving…'
-                              : 'Save',
-                          _saved.contains(p.id)
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_add_outlined,
-                          () => _saveToNotes(p),
-                          color: _saved.contains(p.id) ? TC.berryD : null,
-                          semantics: 'Save post by ${p.author} to notes',
-                        ),
-                        _action(
-                          _copied == p.id ? 'Copied' : 'Copy',
-                          _copied == p.id
-                              ? Icons.check_rounded
-                              : Icons.copy_rounded,
-                          () => _copy(p),
-                          semantics: 'Copy post by ${p.author}',
-                        ),
-                        if (FloatWindow.instance.supported)
-                          _action(
-                            'Float',
-                            Icons.open_in_new_rounded,
-                            () => _float(p),
-                            semantics: 'Float post by ${p.author}',
-                          ),
-                        if (p.canDelete)
-                          _action(
-                            'Delete',
-                            Icons.delete_outline_rounded,
-                            () => _delete(p),
-                            color: TC.roseD,
-                            semantics: 'Delete post by ${p.author}',
-                          ),
-                      ],
-                    ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          PostBody(p.body), // text, ```code```, curl…
+          const SizedBox(height: 4),
+          // One line on every screen: shrinks rather than wrapping.
+          // Shifted left so the first icon lines up with the text.
+          Transform.translate(
+            offset: const Offset(-8, 0),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
+                  _action(
+                    _saved.contains(p.id)
+                        ? 'Saved'
+                        : _saving.contains(p.id)
+                        ? 'Saving…'
+                        : 'Save',
+                    _saved.contains(p.id)
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_add_outlined,
+                    () => _saveToNotes(p),
+                    color: _saved.contains(p.id) ? TC.berryD : null,
+                    semantics: 'Save post by ${p.author} to notes',
                   ),
-                ),
-              ],
+                  _action(
+                    _copied == p.id ? 'Copied' : 'Copy',
+                    _copied == p.id ? Icons.check_rounded : Icons.copy_rounded,
+                    () => _copy(p),
+                    semantics: 'Copy post by ${p.author}',
+                  ),
+                  if (FloatWindow.instance.supported)
+                    _action(
+                      'Float',
+                      Icons.open_in_new_rounded,
+                      () => _float(p),
+                      semantics: 'Float post by ${p.author}',
+                    ),
+                  if (p.canDelete)
+                    _action(
+                      'Delete',
+                      Icons.delete_outline_rounded,
+                      () => _delete(p),
+                      color: TC.roseD,
+                      semantics: 'Delete post by ${p.author}',
+                    ),
+                ],
+              ),
             ),
           ),
         ],

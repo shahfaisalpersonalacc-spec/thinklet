@@ -1049,13 +1049,21 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
+  /// The phone's floating tab bar: the capsule (62), 8 above, 10 below.
+  static const _navHeight = 80.0;
+
   Widget _mobileLayout(BoxConstraints c) {
     // A note open on the Notes tab fills the screen, like the design.
     final editing = _tab == AppTab.notes && _noteOpen;
     final nav = widget.api != null && !_keyboardOpen && !editing;
+    // Posts and notes run to the bottom of the screen, behind the bar.
+    final behind = nav && _tab != AppTab.write;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final inset = behind ? _navHeight + safeBottom : 0.0;
     return Stack(
       children: [
         SafeArea(
+          bottom: !behind,
           child: ExcludeFocus(
             excluding: _histOpen || _toneOpen,
             child: Column(
@@ -1077,8 +1085,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                                 ],
                                 Expanded(
                                   child: _tab == AppTab.home
-                                      ? _homeFeed(title: false)
-                                      : _notesPage(wide: false),
+                                      ? _homeFeed(title: false, inset: inset)
+                                      : _notesPage(wide: false, inset: inset),
                                 ),
                               ],
                             ),
@@ -1097,18 +1105,26 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
-                if (nav)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8, bottom: 10),
-                    child: Center(child: _tabSwitch(stretch: true)),
-                  )
-                else
-                  // An open note fills to the bottom in its own colour.
-                  SizedBox(height: _tab == AppTab.write ? 12 : 0),
+                // Write's buttons stay above the bar. An open note fills
+                // to the bottom in its own colour.
+                if (_tab == AppTab.write)
+                  SizedBox(height: nav ? _navHeight : 12),
               ],
             ),
           ),
         ),
+        // Floats with nothing painted around it: the page shows through.
+        if (nav)
+          Positioned(
+            key: const ValueKey('tab-bar'),
+            left: 0,
+            right: 0,
+            bottom: safeBottom + 10,
+            child: ExcludeFocus(
+              excluding: _histOpen || _toneOpen,
+              child: Center(heightFactor: 1, child: _tabSwitch(stretch: true)),
+            ),
+          ),
         ..._toneSheet(c),
         _mobileHistory(),
       ],
@@ -1424,9 +1440,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _homeFeed({bool title = true}) => HomeFeed(
+  Widget _homeFeed({bool title = true, double inset = 0}) => HomeFeed(
     key: _homeKey,
     showTitle: title,
+    bottomInset: inset,
     api: widget.api!,
     onAuthExpired: _signOut,
     onSavedToNotes: () => _notesKey.currentState?.refresh(),
@@ -1446,10 +1463,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _notesPage({required bool wide}) => NotesPage(
+  Widget _notesPage({required bool wide, double inset = 0}) => NotesPage(
     key: _notesKey,
     api: widget.api!,
     wide: wide,
+    bottomInset: inset,
     onAuthExpired: _signOut,
     onEditingChanged: (open) {
       if (mounted && open != _noteOpen) setState(() => _noteOpen = open);
