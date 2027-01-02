@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'home_page.dart';
 import 'login_page.dart';
+import 'phone_text.dart';
 import 'planner/ui.dart' show NightCard;
 import 'shell.dart';
 import 'theme.dart';
@@ -13,6 +14,7 @@ const _apiBase = String.fromEnvironment('API_BASE');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await setUpPhoneText(); // select, copy and paste in phone browsers
   await AppTheme.load(); // open in the light/dark theme picked last time
   runApp(const ThinkletApp());
 }
